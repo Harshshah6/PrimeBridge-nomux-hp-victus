@@ -1,6 +1,6 @@
 # Handover: PrimeBridge 0.4.9 + patched NullMoth NVRMFB 3.1
 
-Last updated: 2026-12-01
+Last updated: 2026-12-01 19:40 IST
 
 Machine: HP Victus 15 (AMD), Ryzen 7 7445HS, Radeon 740M (`1002:1901`,
 HawkPoint2, GC 11.0.4 / DCN 3.1.4), RTX 4050 Laptop (`10de:28a1`),
@@ -9,34 +9,34 @@ HawkPoint2, GC 11.0.4 / DCN 3.1.4), RTX 4050 Laptop (`10de:28a1`),
 ## TL;DR
 
 - The port target is **NullMoth v3.1**.
-- A patched **NVRMFB 3.1** has been built, stamped, ad-hoc signed and packaged
-  as `NVRMFB-3.1.kext`. It has also been installed into `/Library/Extensions`
-  and the auxiliary kernel collection was rebuilt (`nvfbforce` count 1).
-- The machine has **not rebooted yet**, so the running kernel is still the
-  patched **3.0** stack. Hardware verification of 3.1 is still pending.
+- A patched **NVRMFB 3.1** has been built, stamped, ad-hoc signed, packaged,
+  installed into `/Library/Extensions`, and loaded after a reboot.
+- **Verified on hardware:** all NullMoth kexts are 3.1, PrimeBridge is in
+  `direct-kva`, the internal panel runs at ~143.8 Hz with 0 µs copy work, and
+  brightness control works.
 - PrimeBridge **0.4.9** already supports 3.1. No PrimeBridge C++ changes were
   needed; the binary was rebuilt only to refresh the release artifacts.
-- Next step: reboot, then run the post-reboot checklist below. The patched 3.1
-  kext is now on disk, so a reboot is safe and required to activate it.
+- No further action is required for the port. The release zip is ready if the
+  user wants to publish it.
 
-## Current state (3.1 installed, reboot pending)
+## Current state (3.1 running, verified)
 
-Install completed 2026-12-01 19:28 IST. `kmutil showloaded` still reports the
-old running stack until the next reboot:
+The machine rebooted at 2026-12-01 19:30:55 IST; checks were run at 19:39.
 
 | Kext | Running version | On disk |
 |---|---|---|
-| `com.nullmoth.NVRM` | 3.0 | 3.1 |
-| `com.nullmoth.NVRMFB` | **3.0, patched** | **3.1, patched `nvfbforce`** |
-| `com.nullmoth.NVAccel` | 3.0 | 3.1 |
-| `com.nullmoth.NVRMAGDC` | 3.0 | 3.1 |
+| `com.nullmoth.NVRM` | 3.1 | 3.1 |
+| `com.nullmoth.NVRMFB` | **3.1, patched `nvfbforce`** | **3.1, patched `nvfbforce`** |
+| `com.nullmoth.NVAccel` | 3.1 | 3.1 |
+| `com.nullmoth.NVRMAGDC` | 3.1 | 3.1 |
+| `com.nullmoth.NMXAudio` | 1.0.0 | 1.0.0 |
 | `com.myvo.PrimeBridge` | 0.4.9 | in EFI, unchanged |
 
-The running patched 3.0 NVRMFB still creates the fake HDMI head, so the current
-session is unaffected. After the reboot, 3.1 should take over; the stock 3.1
-rollback is preserved as `NVRMFB-orig.kext` in the release folder.
+The loaded NVRMFB UUID is `B43A8E15-BCAA-3AEA-9DD6-0AC16136874C`, matching the
+packaged patched build. The stock 3.1 rollback is preserved as
+`NVRMFB-orig.kext` in the release folder.
 
-Working runtime evidence from the running 3.0 stack:
+Post-reboot runtime evidence:
 
 ```
 PrimeMode            = direct-kva
@@ -47,8 +47,15 @@ NVFBPitch            = 7680
 RegisterLayout       = HawkPoint (GC 11.0.3/11.0.4 / DCN 3.1.4)
 GCBase               = 4704       (0x1260)
 DCNBase              = 13504      (0x34C0)
-panel                = ~143.8 Hz, direct, 0 us copy work
+panel                = 143.6-143.8 Hz, direct, 0 us copy work
 ```
+
+`system_profiler SPDisplaysDataType` reports the NVIDIA display named
+`PrimeBridge`, connection type **Internal**, 1920x1080 at **144.00 Hz**, Metal 4.
+`AppleBacklightDisplay` exposes a brightness slider (`51738/65535`), and the log
+shows the NVRMFB fallback writing the iGPU PWM register
+(`brightness: panel 5% ...`, `brightness: panel 80% ...`). No NullMoth or
+PrimeBridge kernel errors were logged in the 10 minutes after boot.
 
 ## Artifacts
 
@@ -250,7 +257,7 @@ CFBundleVersion                        3.1
 /Library/Extensions/NVRMFB sha256      13e22694377469b515474a6c2b4124d336eadc9f1c353e975c13970cae3a3302
 signature                              ad-hoc
 nvfbforce in auxiliary KC              1
-running kmutil NVRMFB still            3.0 (until reboot)
+running kmutil NVRMFB after reboot     3.1 (verified)
 ```
 
 The release folder also contains `NVRMFB-orig.kext`, a copy of the **stock
@@ -258,10 +265,13 @@ The release folder also contains `NVRMFB-orig.kext`, a copy of the **stock
 so the script preserved a correct rollback. The repo-root
 `NVRMFB-orig.kext` is 2.6.6 and must not be used.
 
-A reboot is now required to load 3.1. Approve the kext in System Settings >
-Privacy & Security if macOS asks.
+A reboot was then performed; the running stack is now 3.1 and passed the
+checklist below.
 
 ## Post-reboot checklist
+
+Completed successfully on 2026-12-01 after the 3.1 install. Keep these steps for
+the next NullMoth update:
 
 1. All NullMoth kexts are 3.1:
 
@@ -313,7 +323,7 @@ Emergency fallbacks:
 - **Do not downgrade NullMoth.** The user explicitly wants the latest driver,
   v3.1.
 - **Do not overwrite the installed patched NVRMFB with stock 3.1.** The patched
-  build is installed; a reboot is required to activate it.
+  build is installed and verified; only use the rollback path if 3.1 regresses.
 - **Do not reuse `ogkm-620.70.06-nm3.1.tmp`.** It is incomplete. The good tree
   is `/tmp/ogkm31`; `/tmp` may be wiped on reboot.
 - **Do not overwrite the repo-root `NVRMFB-orig.kext`.** It is a 2.6.6 backup
@@ -328,7 +338,7 @@ Emergency fallbacks:
 ## Git state
 
 - Port commit: `b3664a7` (`port NVRMFB patch and docs to NullMoth 3.1`).
-- The install-status update to this file is a follow-up commit.
+- Install and post-boot verification updates are follow-up commits.
 - Release artifacts are not tracked.
 
 ## Relevant files
