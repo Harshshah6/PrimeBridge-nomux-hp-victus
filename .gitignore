@@ -3,6 +3,10 @@ PrimeBridge-source/build/
 PrimeBridge-source/dist/
 *.o
 
+# Local NVRMFB backups and release staging
+backups/
+release/
+
 # Built kexts go in Releases, not in the tree
 *.kext/
 

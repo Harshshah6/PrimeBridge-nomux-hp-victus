@@ -6,13 +6,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing. Reports from laptops other than the Acer Nitro V 15 ANV15-41 are the most useful, even when nothing works.
+        Thanks for testing. Reports from machines other than the HP Victus 15-fb3xxx are the most useful, even when nothing works.
         Leave a still, bright desktop on screen for about a minute after login before collecting the log.
+        Run `./scripts/doctor.sh` and paste its summary if you can.
   - type: input
     id: laptop
     attributes:
-      label: Laptop model
-      placeholder: Acer Nitro V 15 ANV15-41
+      label: Laptop model and board ID
+      placeholder: HP Victus 15-fb3xxx (board 8DD0)
     validations:
       required: true
   - type: input
@@ -40,7 +41,15 @@ body:
     id: versions
     attributes:
       label: macOS, NullMoth and PrimeBridge versions
-      placeholder: macOS 26.7.2, NullMoth 2.6.6, PrimeBridge 0.4.9
+      placeholder: macOS 26.7.3, NullMoth 3.1, PrimeBridge 0.4.9
+    validations:
+      required: true
+  - type: input
+    id: nvrmfb
+    attributes:
+      label: NVRMFB version and build
+      description: Stock or patched? Paste `plutil -extract CFBundleVersion raw -o - /Library/Extensions/NVRMFB.kext/Contents/Info.plist`.
+      placeholder: 3.1, patched (md5 68f020750536144fb8b79c11300927e5)
     validations:
       required: true
   - type: dropdown
@@ -48,9 +57,35 @@ body:
     attributes:
       label: Is the "Fix PAT" kernel patch disabled?
       options:
-        - "Yes, disabled"
-        - "No, still enabled"
+        - "Yes, all Fix PAT variants are disabled"
+        - "No, one is still enabled"
         - "Not sure"
+    validations:
+      required: true
+  - type: dropdown
+    id: external
+    attributes:
+      label: External display setup
+      options:
+        - No external display connected
+        - HDMI monitor connected at boot
+        - HDMI monitor hotplugged after boot
+        - USB-C / DisplayPort monitor
+        - Docking station or USB-C hub
+        - Multiple external displays
+        - Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: typec
+    attributes:
+      label: Does the laptop expose USB-C video ports in macOS?
+      description: Check `ioreg -rc AppleUSB30XHCITypeCPort` and `ioreg -rc AppleUSBHostResourcesTypeC`. See docs/MULTI-DISPLAY.md.
+      options:
+        - "No USB-C port/resource objects"
+        - "Yes, USB-C port objects are present"
+        - "Not checked"
+        - "Not sure what this means"
     validations:
       required: true
   - type: dropdown
@@ -60,6 +95,7 @@ body:
       options:
         - Works (direct mode)
         - Works, but stays in staging mode
+        - Works only when no external display is connected
         - Wrong colors or skewed image
         - Frozen image
         - Black screen
@@ -68,9 +104,21 @@ body:
     validations:
       required: true
   - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `./scripts/doctor.sh`
+      description: Paste the summary and any failures. Redact serial numbers if you prefer.
+      render: text
+  - type: textarea
     id: ioreg
     attributes:
-      label: Output of `ioreg -rc PrimeBridge -d1`
+      label: Output of `ioreg -rc PrimeBridge -d1 -l`
+      render: text
+  - type: textarea
+    id: nvrmfb_ioreg
+    attributes:
+      label: Output of `ioreg -rc NVRMNVDAFramebuffer -d1 -l`
+      description: Include `IOFBDependentIndex` and `built-in` if multiple framebuffers exist.
       render: text
   - type: textarea
     id: log
@@ -83,4 +131,4 @@ body:
     id: notes
     attributes:
       label: Anything else
-      description: Boot-args, other kexts that touch graphics, what you already tried.
+      description: Boot-args, other kexts that touch graphics, what you already tried, and whether the machine has a MUX switch.
