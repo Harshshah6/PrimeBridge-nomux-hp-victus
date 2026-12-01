@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the patched NVRMFB.kext (NullMoth 2.6.3-2.6.6 + nvfbforce) from this folder into /Library/Extensions.
+# Installs the patched NVRMFB.kext (NullMoth 2.6.x-3.1 + nvfbforce) from this folder into /Library/Extensions.
 # Keeps your original as NVRMFB-orig.kext next to this script. Rollback: sudo sh install-nvrmfb.sh NVRMFB-orig.kext
 set -e
 cd "$(dirname "$0")"
