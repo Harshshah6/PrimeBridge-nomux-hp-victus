@@ -10,33 +10,31 @@ HawkPoint2, GC 11.0.4 / DCN 3.1.4), RTX 4050 Laptop (`10de:28a1`),
 
 - The port target is **NullMoth v3.1**.
 - A patched **NVRMFB 3.1** has been built, stamped, ad-hoc signed and packaged
-  as `NVRMFB-3.1.kext`. It has **not** been installed, loaded or tested yet.
+  as `NVRMFB-3.1.kext`. It has also been installed into `/Library/Extensions`
+  and the auxiliary kernel collection was rebuilt (`nvfbforce` count 1).
+- The machine has **not rebooted yet**, so the running kernel is still the
+  patched **3.0** stack. Hardware verification of 3.1 is still pending.
 - PrimeBridge **0.4.9** already supports 3.1. No PrimeBridge C++ changes were
   needed; the binary was rebuilt only to refresh the release artifacts.
-- **Do not reboot until the patched 3.1 kext is installed.** The running kernel
-  has patched **3.0** loaded, which is what currently provides the fake HDMI
-  head. On disk, `/Library/Extensions/NVRMFB.kext` is **stock 3.1** and has no
-  `nvfbforce`.
-- Next step: ask the user for approval to install, rebuild the auxiliary kernel
-  collection and reboot. Then run the post-reboot checklist below.
+- Next step: reboot, then run the post-reboot checklist below. The patched 3.1
+  kext is now on disk, so a reboot is safe and required to activate it.
 
-## Current state (before the 3.1 install)
+## Current state (3.1 installed, reboot pending)
 
-`kmutil showloaded`:
+Install completed 2026-12-01 19:28 IST. `kmutil showloaded` still reports the
+old running stack until the next reboot:
 
 | Kext | Running version | On disk |
 |---|---|---|
 | `com.nullmoth.NVRM` | 3.0 | 3.1 |
-| `com.nullmoth.NVRMFB` | **3.0, patched** | **3.1, stock, unsigned** |
+| `com.nullmoth.NVRMFB` | **3.0, patched** | **3.1, patched `nvfbforce`** |
 | `com.nullmoth.NVAccel` | 3.0 | 3.1 |
 | `com.nullmoth.NVRMAGDC` | 3.0 | 3.1 |
 | `com.myvo.PrimeBridge` | 0.4.9 | in EFI, unchanged |
 
-The mixed state is expected: NullMoth 3.1 was installed while the machine was
-still running the previous kernel collection. The running patched 3.0 NVRMFB
-still creates the fake HDMI head. A reboot now would replace it with stock 3.1,
-which does not, so the internal panel can fall back to the static GOP image
-until an HDMI monitor is attached to the NVIDIA GPU.
+The running patched 3.0 NVRMFB still creates the fake HDMI head, so the current
+session is unaffected. After the reboot, 3.1 should take over; the stock 3.1
+rollback is preserved as `NVRMFB-orig.kext` in the release folder.
 
 Working runtime evidence from the running 3.0 stack:
 
@@ -58,7 +56,8 @@ panel                = ~143.8 Hz, direct, 0 us copy work
 |---|---|---|---|
 | `NVRMFB-3.1.kext` | 3.1 | `68f020750536144fb8b79c11300927e5` | patched `nvfbforce`, ad-hoc signed |
 | `PrimeBridge-source/build/PrimeBridge.kext` | 0.4.9 | `4adf5843c4383554a0a78200a5195d94` | ad-hoc signed, no floating point |
-| `/Library/Extensions/NVRMFB.kext` | 3.1 stock | `a0bb2bdc417ecce51284446f86123d92` | no `nvfbforce`, unsigned |
+| `/Library/Extensions/NVRMFB.kext` | 3.1 | `68f020750536144fb8b79c11300927e5` | **patched `nvfbforce`, installed** |
+| `NVRMFB-orig.kext` in the release folder | 3.1 stock | `a0bb2bdc417ecce51284446f86123d92` | rollback backup |
 | `NVRMFB-3.0.kext` | 3.0 stock | `d4d91ab6b1c62b66902d4d8895e942c5` | previous stock |
 | `NVRMFB-orig.kext` in the repo root | 2.6.6 | `9e572e35f6734e5f2b5b2d8faac04cc4` | **do not use as a 3.1 rollback** |
 
@@ -236,28 +235,31 @@ codesign -f -s - NVRMFB-3.1.kext
 - `kextlibs -xml` reports the same 507 undefined symbols as stock 3.1.
 - PrimeBridge 0.4.9 rebuilt with no `cvtsi2sd`/`divsd` instructions.
 
-## 3.1 install (requires user approval)
+## 3.1 install (done 2026-12-01)
 
-Install the patched kext into `/Library/Extensions` and rebuild the auxiliary
-kernel collection:
+Installed with the release folder's `install-nvrmfb.sh` through an administrator
+prompt. The script replaced `/Library/Extensions/NVRMFB.kext`, rebuilt
+`/Library/KernelCollections/AuxiliaryKernelExtensions.kc`, and reported
+`nvfbforce in the collection: 1`.
 
-```bash
-cd <release folder>       # contains NVRMFB.kext = patched 3.1
-sudo sh install-nvrmfb.sh
+Post-install verification:
+
+```
+CFBundleVersion                        3.1
+/Library/Extensions/NVRMFB md5         68f020750536144fb8b79c11300927e5
+/Library/Extensions/NVRMFB sha256      13e22694377469b515474a6c2b4124d336eadc9f1c353e975c13970cae3a3302
+signature                              ad-hoc
+nvfbforce in auxiliary KC              1
+running kmutil NVRMFB still            3.0 (until reboot)
 ```
 
 The release folder also contains `NVRMFB-orig.kext`, a copy of the **stock
-3.1** currently in `/Library/Extensions`, so the script preserves a correct
-rollback. The repo-root `NVRMFB-orig.kext` is 2.6.6 and must not be used.
+3.1** that was in `/Library/Extensions` before the patched kext was installed,
+so the script preserved a correct rollback. The repo-root
+`NVRMFB-orig.kext` is 2.6.6 and must not be used.
 
-Before rebooting, check that the collection contains the patched build:
-
-```bash
-LC_ALL=C grep -a -c nvfbforce /Library/KernelCollections/AuxiliaryKernelExtensions.kc
-```
-
-Expect a non-zero count. Then approve the kext in System Settings > Privacy &
-Security if macOS asks, and reboot.
+A reboot is now required to load 3.1. Approve the kext in System Settings >
+Privacy & Security if macOS asks.
 
 ## Post-reboot checklist
 
@@ -310,7 +312,8 @@ Emergency fallbacks:
   direct mode.
 - **Do not downgrade NullMoth.** The user explicitly wants the latest driver,
   v3.1.
-- **Do not reboot before installing the patched 3.1.** See TL;DR.
+- **Do not overwrite the installed patched NVRMFB with stock 3.1.** The patched
+  build is installed; a reboot is required to activate it.
 - **Do not reuse `ogkm-620.70.06-nm3.1.tmp`.** It is incomplete. The good tree
   is `/tmp/ogkm31`; `/tmp` may be wiped on reboot.
 - **Do not overwrite the repo-root `NVRMFB-orig.kext`.** It is a 2.6.6 backup
@@ -324,9 +327,8 @@ Emergency fallbacks:
 
 ## Git state
 
-- HEAD: `7d96429` (`update README.md && fix: Minor Bugs`).
-- Pending at the time of writing: README 3.1 refresh, install-script version
-  comment, `llms.txt` fork note, and this handover file.
+- Port commit: `b3664a7` (`port NVRMFB patch and docs to NullMoth 3.1`).
+- The install-status update to this file is a follow-up commit.
 - Release artifacts are not tracked.
 
 ## Relevant files
