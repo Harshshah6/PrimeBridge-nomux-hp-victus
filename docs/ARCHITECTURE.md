@@ -129,7 +129,7 @@ NullMoth moved its private object layout between versions, so PrimeBridge does
 not hard-code the offset. It scans the `NVRMNVDAFramebuffer` object from `+0x40`
 to `+0x1000` in 8-byte steps for a pointer equal to `kva` immediately followed by
 a `uint64_t` equal to `phys`. That pair identifies `fKva` uniquely. The result is
-published as `NVFBKvaOffset`; on 3.1 it is `864` (`0x360`).
+published as `NVFBKvaOffset`; on 3.4.1 it is `872` (`0x368`) (on 3.1 it was `864` / `0x360`).
 
 The store is only made if the pair is found. A failed scan leaves
 `NVFBOffsetsVerified = No` and PrimeBridge does not redirect.

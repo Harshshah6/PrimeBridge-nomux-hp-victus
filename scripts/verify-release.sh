@@ -15,7 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 PB="$REPO_ROOT/PrimeBridge-source/build/PrimeBridge.kext"
-NVFB="$REPO_ROOT/NVRMFB-3.1.kext"
+NVFB="$REPO_ROOT/NVRMFB-3.4.1.kext"
 STOCK=""
 PATCH="$REPO_ROOT/NVRMFB-patch/nvfbforce-2.9.patch"
 SOURCE=""
@@ -28,7 +28,7 @@ Verify PrimeBridge/NVRMFB artifacts.
 
 Options:
   --primebridge PATH  PrimeBridge.kext (default: PrimeBridge-source/build)
-  --nvrmfb PATH       Patched NVRMFB (default: NVRMFB-3.1.kext)
+  --nvrmfb PATH       Patched NVRMFB (default: NVRMFB-3.4.1.kext)
   --stock PATH        Stock NVRMFB rollback (optional)
   --patch PATH        nvfbforce patch (default: NVRMFB-patch/nvfbforce-2.9.patch)
   --source PATH       NullMoth checkout; runs `git apply --check` on the patch
@@ -87,10 +87,10 @@ if [ -d "$NVFB" ]; then
         NVID="$(kext_id "$NVFB")"
         NVMD5="$(md5_of "$NVBIN")"
         printf 'path:    %s\nversion: %s\nid:      %s\nmd5:     %s\n' "$NVFB" "${NVVER:-?}" "${NVID:-?}" "$NVMD5"
-        [ "$NVVER" = "3.1" ] && pass "NVRMFB version 3.1" || fail_check "NVRMFB version ${NVVER:-?}, expected 3.1"
+        [ "$NVVER" = "3.4.1" ] && pass "NVRMFB version 3.4.1" || fail_check "NVRMFB version ${NVVER:-?}, expected 3.4.1"
         [ "$NVID" = "com.nullmoth.NVRMFB" ] && pass "NVRMFB bundle id" || fail_check "unexpected bundle id ${NVID:-?}"
         if kext_is_patched "$NVFB"; then pass "nvfbforce marker present"; else fail_check "nvfbforce marker missing (stock kext)"; fi
-        [ "$NVMD5" = "68f020750536144fb8b79c11300927e5" ] && pass "matches the verified patched 3.1 binary" || warn_check "md5 differs from the verified patched 3.1 binary (rebuild?)"
+        [ "$NVMD5" = "6c0500335c561bb4025852069726a378" ] && pass "matches the verified patched 3.4.1 binary" || warn_check "md5 differs from the verified patched 3.4.1 binary (rebuild?)"
     fi
 else
     fail_check "missing $NVFB"
@@ -106,10 +106,10 @@ if [ -n "$STOCK" ] && [ -d "$STOCK" ]; then
         SID="$(kext_id "$STOCK")"
         SMD5="$(md5_of "$SBIN")"
         printf 'path:    %s\nversion: %s\nid:      %s\nmd5:     %s\n' "$STOCK" "${SVER:-?}" "${SID:-?}" "$SMD5"
-        [ "$SVER" = "3.1" ] && pass "stock rollback version 3.1" || fail_check "stock rollback version ${SVER:-?}, expected 3.1"
+        [ "$SVER" = "3.4.1" ] && pass "stock rollback version 3.4.1" || fail_check "stock rollback version ${SVER:-?}, expected 3.4.1"
         [ "$SID" = "com.nullmoth.NVRMFB" ] && pass "stock rollback bundle id" || fail_check "unexpected bundle id ${SID:-?}"
         if kext_is_patched "$STOCK"; then fail_check "stock rollback still contains nvfbforce"; else pass "stock rollback has no nvfbforce marker"; fi
-        [ "$SMD5" = "a0bb2bdc417ecce51284446f86123d92" ] && pass "matches the verified stock 3.1 binary" || warn_check "md5 differs from the verified stock 3.1 binary"
+        [ "$SMD5" = "17905093ff181fadc0717bc761f0386d" ] && pass "matches the verified stock 3.4.1 binary" || warn_check "md5 differs from the verified stock 3.4.1 binary"
     fi
 elif [ -n "$STOCK" ]; then
     fail_check "missing $STOCK"

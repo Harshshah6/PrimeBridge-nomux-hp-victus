@@ -6,6 +6,13 @@ All notable changes to PrimeBridge are recorded here. The project uses a
 
 ## Unreleased
 
+### NullMoth 3.4.1 update
+
+- Updated target NullMoth driver support to **3.4.1** (NVRM, NVRMFB, NVAccel, NVRMAGDC).
+- Verified `NVRMFB-patch/nvfbforce-2.9.patch` applies cleanly to NullMoth `v3.4.1` and `nvrm_vram_abi.h` / `nvScanoutInfo` / `fKva`+`fPhys` / `NVRMBacklight` remain compatible.
+- Built and ad-hoc signed patched `NVRMFB-3.4.1.kext` (0 warnings, 509 undefined symbols matching stock 3.4.1).
+- Updated `scripts/install-nvrmfb.sh`, `scripts/doctor.sh`, `scripts/verify-release.sh`, `scripts/package.sh`, `scripts/uninstall.sh`, and documentation for NullMoth 3.4.1.
+
 ### Documentation and tooling
 
 - Reorganized the repository around `docs/` and `scripts/`.

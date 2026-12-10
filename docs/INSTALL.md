@@ -1,7 +1,7 @@
 # Install
 
 This page is the complete install path for the HP Victus 15-fb3xxx / NullMoth
-3.1 configuration. If you are on a different laptop, read
+3.4.1 configuration. If you are on a different laptop, read
 [`BUILDING.md`](BUILDING.md) first: the forced EDID and register layout may need
 changes.
 
@@ -41,7 +41,7 @@ NVRMFB is a system kext and must be rebuilt for every matching NullMoth version.
    ```bash
    kmutil showloaded | grep -E 'nullmoth|PrimeBridge'
    ```
-   Expect NVRM, NVRMFB, NVAccel, and NVRMAGDC all at **3.1**. If NVRMFB is stock
+   Expect NVRM, NVRMFB, NVAccel, and NVRMAGDC all at **3.4.1**. If NVRMFB is stock
    and another NullMoth version is running, stop and use the matching patched
    build from [`BUILDING.md`](BUILDING.md).
 
@@ -146,7 +146,7 @@ current single-display design. Do not combine `-primeoff` with a normal boot.
 
 ## Step 4 — install the patched NVRMFB
 
-The default source is `NVRMFB-3.1.kext`, the verified patched 3.1 build. Do a
+The default source is `NVRMFB-3.4.1.kext`, the patched 3.4.1 build. Do a
 dry run first:
 
 ```bash
@@ -169,7 +169,7 @@ The installer:
 - checks that the collection contains the `nvfbforce` marker.
 
 Do **not** use the repo-root `NVRMFB.kext` (2.7.2) or `NVRMFB-orig.kext`
-(2.6.6) with NullMoth 3.1. See [`ARTIFACTS.md`](ARTIFACTS.md).
+(2.6.6) with NullMoth 3.4.1. See [`ARTIFACTS.md`](ARTIFACTS.md).
 
 Approve the kernel extension in **System Settings > Privacy & Security** if
 macOS asks.
@@ -185,8 +185,8 @@ macOS asks.
    ./scripts/doctor.sh
    ```
    A healthy run reports `PrimeMode = direct-kva`, `NVFBOffsetsVerified = Yes`,
-   `NVFBKvaOffset = 864`, matching GOP/NVRMFB geometry, `PA6 WC`, and a
-   `rate-hint ... panel 143.xx Hz, direct` line.
+   non-zero `NVFBKvaOffset` (on 3.1 it was `864`), matching GOP/NVRMFB geometry,
+   `PA6 WC`, and a `rate-hint ... panel 143.xx Hz, direct` line.
 
 If the internal panel is black, see [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).
 The fastest recovery is to plug an HDMI monitor into the NVIDIA GPU: with the
@@ -209,7 +209,7 @@ backlight to PrimeBridge.
 
 ## Updating NullMoth
 
-PrimeBridge 0.4.9 works with NullMoth 3.1. When NullMoth changes:
+PrimeBridge 0.4.9 works with NullMoth 3.4.1 (and previously 3.1). When NullMoth changes:
 
 1. Build the matching NVRMFB with the current `nvfbforce` patch. See
    [`BUILDING.md`](BUILDING.md).
@@ -248,9 +248,9 @@ Then reboot. For a full removal, see [`UNINSTALL.md`](UNINSTALL.md).
 
 - Rebooting after installing NVRMFB but before adding PrimeBridge to OpenCore.
   The panel can freeze on the boot image; use HDMI and finish the EFI steps.
-- Using `NVRMFB.kext` from the repo root with NullMoth 3.1. That file is a
+- Using `NVRMFB.kext` from the repo root with NullMoth 3.4.1. That file is a
   legacy 2.7.2 build.
-- Using the repo-root `NVRMFB-orig.kext` as a 3.1 rollback. It is 2.6.6.
+- Using the repo-root `NVRMFB-orig.kext` as a 3.4.1 rollback. It is 2.6.6.
 - Leaving a monitor plugged into the NVIDIA HDMI port and expecting the internal
   fake head. The current patch only forces it when the GPU has no display.
 - Leaving Fix PAT enabled.

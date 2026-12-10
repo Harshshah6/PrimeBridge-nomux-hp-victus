@@ -11,9 +11,9 @@ problem; every extra step is another chance to break boot.
 
 > [!IMPORTANT]
 > Do not use the repo-root `NVRMFB-orig.kext` (2.6.6) as the rollback for
-> NullMoth 3.1. It is the wrong version. The stock 3.1 rollback is the one in the
-> release folder / `backups/nvrmfb`, with md5
-> `a0bb2bdc417ecce51284446f86123d92`.
+> NullMoth 3.4.1. It is the wrong version. The stock 3.4.1 rollback is in
+> `backups/nvrmfb/NVRMFB-3.4.1-stock.kext`, with md5
+> `17905093ff181fadc0717bc761f0386d`.
 
 ## Level 1 — disable PrimeBridge only
 
@@ -42,11 +42,11 @@ its version matches the loaded NVRM, then calls the installer with
 sudo ./scripts/uninstall.sh --restore /path/to/NVRMFB-orig.kext
 ```
 
-The release folder's `NVRMFB-orig.kext` is the correct stock 3.1 build:
+The backed-up stock 3.4.1 build (`backups/nvrmfb/NVRMFB-3.4.1-stock.kext`):
 
 ```
-version 3.1
-md5     a0bb2bdc417ecce51284446f86123d92
+version 3.4.1
+md5     17905093ff181fadc0717bc761f0386d
 ```
 
 Do a dry run first:
@@ -59,7 +59,7 @@ Then reboot and verify:
 
 ```bash
 kmutil showloaded | grep NVRMFB
-# expect com.nullmoth.NVRMFB (3.1), no nvfbforce marker
+# expect com.nullmoth.NVRMFB (3.4.1), no nvfbforce marker
 ```
 
 PrimeBridge can stay installed, but it is **not** guaranteed to stay idle: with a
@@ -130,12 +130,12 @@ If the internal panel no longer shows macOS, that is expected: without
 PrimeBridge the internal panel is back to the firmware/AMD-only path. Use the
 NVIDIA HDMI output for macOS, or restore the PrimeBridge configuration.
 
-## If you have no stock 3.1 kext
+## If you have no stock 3.4.1 kext
 
-Do **not** install a 2.6.6, 2.7.2, 2.9, or 3.0 NVRMFB with NullMoth 3.1.
-Instead, rebuild the stock 3.1 NVRMFB from NullMoth's `v3.1` tag (without the
+Do **not** install a 2.6.6, 2.7.2, 2.9, 3.0, or 3.1 NVRMFB with NullMoth 3.4.1.
+Instead, rebuild the stock 3.4.1 NVRMFB from NullMoth's `v3.4.1` tag (without the
 `nvfbforce` patch) following [`BUILDING.md`](BUILDING.md). The result should be
-version 3.1 and should not contain the `nvfbforce` string.
+version 3.4.1 and should not contain the `nvfbforce` string.
 
 If you still have the packaged release folder, its `NVRMFB-orig.kext` is the
 correct stock build.

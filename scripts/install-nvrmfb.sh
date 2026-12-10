@@ -6,7 +6,7 @@
 #   sudo ./scripts/install-nvrmfb.sh --rollback [--dry-run] [--yes]
 #   ./scripts/install-nvrmfb.sh --list-backups
 #
-# The default source is NVRMFB-3.1.kext (the verified patched 3.1 build), not
+# The default source is NVRMFB-3.4.1.kext (the verified patched 3.4.1 build), not
 # the legacy root NVRMFB.kext (2.7.2). The current /Library/Extensions copy is
 # backed up under backups/nvrmfb/ before it is replaced.
 #
@@ -33,10 +33,10 @@ VERBOSE=0
 
 usage() {
     cat <<'EOF'
-Install the patched NVRMFB.kext (NullMoth 3.1 + nvfbforce) into /Library/Extensions.
+Install the patched NVRMFB.kext (NullMoth 3.4.1 + nvfbforce) into /Library/Extensions.
 
 Options:
-  --kext PATH       Source .kext (default: NVRMFB-3.1.kext)
+  --kext PATH       Source .kext (default: NVRMFB-3.4.1.kext)
   --rollback        Restore the newest backup from backups/nvrmfb/
   --list-backups    Show the available backups and exit
   --allow-stock     Permit installing a stock (unpatched) NVRMFB, e.g. rollback
@@ -90,13 +90,13 @@ if [ "$ROLLBACK" = "1" ]; then
 fi
 
 if [ -z "$SRC" ]; then
-    if [ -d "$REPO_ROOT/NVRMFB-3.1.kext" ]; then
-        SRC="$REPO_ROOT/NVRMFB-3.1.kext"
+    if [ -d "$REPO_ROOT/NVRMFB-3.4.1.kext" ]; then
+        SRC="$REPO_ROOT/NVRMFB-3.4.1.kext"
     else
         # Do not silently fall back to the legacy repo-root NVRMFB.kext (2.7.2).
         # A wrong version can fail to load and is harder to diagnose than a
         # clear "pass --kext PATH" error.
-        die "NVRMFB-3.1.kext is not present; pass --kext PATH to the correct build"
+        die "NVRMFB-3.4.1.kext is not present; pass --kext PATH to the correct build"
     fi
 fi
 

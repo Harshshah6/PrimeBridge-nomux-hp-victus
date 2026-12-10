@@ -169,7 +169,7 @@ efi_config_path() {
 latest_nvrmfb_backup() {
     local dir="${1:-${BACKUP_DIR:-$REPO_ROOT/backups/nvrmfb}}"
     [ -d "$dir" ] || return 0
-    ls -1 "$dir"/*.kext 2>/dev/null | sort | tail -1 || true
+    ls -1d "$dir"/*.kext 2>/dev/null | sort | tail -1 || true
 }
 
 # Print a compact value from `ioreg -rc Class -d1` for a key.

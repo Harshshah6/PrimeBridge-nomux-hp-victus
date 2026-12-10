@@ -128,8 +128,8 @@ else
     NVRM_VER="$(printf '%s\n' "$LOADED" | grep -m1 'com.nullmoth.NVRM ' | sed -n 's/.*(\([^)]*\)).*/\1/p')"
     PB_VER="$(printf '%s\n' "$LOADED" | grep -m1 'com.myvo.PrimeBridge ' | sed -n 's/.*(\([^)]*\)).*/\1/p')"
 
-    [ "$NVRM_VER" = "3.1" ] && pass "NullMoth NVRM is 3.1" || warn_check "NullMoth NVRM is ${NVRM_VER:-missing}, expected 3.1"
-    [ "$NVRMFB_VER" = "3.1" ] && pass "NVRMFB is 3.1" || fail_check "NVRMFB is ${NVRMFB_VER:-missing}, expected 3.1"
+    [ "$NVRM_VER" = "3.4.1" ] && pass "NullMoth NVRM is 3.4.1" || warn_check "NullMoth NVRM is ${NVRM_VER:-missing}, expected 3.4.1"
+    [ "$NVRMFB_VER" = "3.4.1" ] && pass "NVRMFB is 3.4.1" || fail_check "NVRMFB is ${NVRMFB_VER:-missing}, expected 3.4.1"
     [ "$PB_VER" = "0.4.9" ] && pass "PrimeBridge is 0.4.9" || warn_check "PrimeBridge is ${PB_VER:-missing}, expected 0.4.9"
 fi
 
@@ -137,7 +137,7 @@ fi
 section "Installed NVRMFB"
 # ---------------------------------------------------------------------------
 INST="/Library/Extensions/NVRMFB.kext"
-EXPECTED_NVRMFB_MD5="68f020750536144fb8b79c11300927e5"
+EXPECTED_NVRMFB_MD5="6c0500335c561bb4025852069726a378"
 if [ -d "$INST" ]; then
     IVER="$(kext_version "$INST")"
     IEXEC="$(kext_binary "$INST" 2>/dev/null || true)"
@@ -151,9 +151,9 @@ if [ -d "$INST" ]; then
         fail_check "installed NVRMFB is stock (no nvfbforce marker)"
     fi
     if [ "$IMD5" = "$EXPECTED_NVRMFB_MD5" ]; then
-        pass "installed NVRMFB matches the verified patched 3.1 build"
+        pass "installed NVRMFB matches the verified patched 3.4.1 build"
     else
-        warn_check "installed NVRMFB md5 differs from the verified patched 3.1 build"
+        warn_check "installed NVRMFB md5 differs from the verified patched 3.4.1 build"
     fi
 else
     fail_check "$INST is missing"
@@ -192,7 +192,7 @@ else
     [ "$OFFSETS" = "Yes" ] && pass "fKva/fPhys offset was found and verified" || fail_check "NVFBOffsetsVerified is ${OFFSETS:-?}"
 
     KVA_OFF="$(ioreg_value PrimeBridge NVFBKvaOffset)"
-    [ "$KVA_OFF" = "864" ] && pass "NVFBKvaOffset=864 (NVRMFB 3.1 layout)" || info "NVFBKvaOffset=${KVA_OFF:-?} (3.1 normally reports 864)"
+    [ -n "$KVA_OFF" ] && [ "$KVA_OFF" != "0" ] && pass "NVFBKvaOffset=$KVA_OFF" || info "NVFBKvaOffset=${KVA_OFF:-?}"
 
     for kv in "GOPWidth:fb width" "GOPHeight:fb height" "GOPStride:fb pitch" "NVFBWidth:NVFB width" "NVFBHeight:NVFB height" "NVFBPitch:NVFB pitch"; do
         key="${kv%%:*}"

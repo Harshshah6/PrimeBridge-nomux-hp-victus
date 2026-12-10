@@ -14,16 +14,16 @@ point of the project.
 | dGPU | RTX 4050 Laptop `10de:28a1` |
 | Panel | 1920x1080 144 Hz |
 | OS | macOS 26.7.3 (25G342) |
-| NullMoth | 3.1 |
+| NullMoth | 3.4.1 |
 | PrimeBridge | 0.4.9 |
 
 ## Pass criteria for 0.4.9
 
 A run passes when all of these are true:
 
-1. All NullMoth kexts load at 3.1, PrimeBridge at 0.4.9.
+1. All NullMoth kexts load at 3.4.1, PrimeBridge at 0.4.9.
 2. `PrimeMode = direct-kva`.
-3. `NVFBOffsetsVerified = Yes` and `NVFBKvaOffset = 864`.
+3. `NVFBOffsetsVerified = Yes` and `NVFBKvaOffset = 872` (on 3.4.1; 864 on 3.1).
 4. GOP and NVRMFB geometry match exactly.
 5. `rate-hint` reports the internal panel at 143.6–143.8 Hz with
    `work avg 0 us` and `direct`.
@@ -169,7 +169,7 @@ Failure signatures:
 ## Safety
 
 - Keep a known-good EFI on a USB stick.
-- Keep the stock 3.1 NVRMFB backup.
+- Keep the stock 3.4.1 NVRMFB backup.
 - Do not test sleep/lid/hotplug unattended; a black panel may need a forced
   reboot.
 - Do not change EFI, boot-args, or `/Library/Extensions` on a machine you cannot

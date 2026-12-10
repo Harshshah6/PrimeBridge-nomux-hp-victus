@@ -79,7 +79,7 @@ nvfb=1 nvaccel=1 nvfbforce=1 nvcursor=0 primehz=144 -nvrmnoflip
 kmutil showloaded | grep -E 'nullmoth|PrimeBridge'
 ```
 
-Expect NVRM, NVRMFB, NVAccel, NVRMAGDC at 3.1 and PrimeBridge at 0.4.9. If
+Expect NVRM, NVRMFB, NVAccel, NVRMAGDC at 3.4.1 and PrimeBridge at 0.4.9. If
 NVRMFB is missing, the auxiliary kernel collection did not include it or macOS
 refused to load it. Re-run the installer and approve the kext in
 **System Settings > Privacy & Security**.
@@ -110,7 +110,7 @@ Reboot. Then reinstall one change at a time. See [`UNINSTALL.md`](UNINSTALL.md).
 
 PrimeBridge started but never found a usable `NVRMNVDAFramebuffer`.
 
-- Confirm NVRMFB is loaded and 3.1:
+- Confirm NVRMFB is loaded and 3.4.1:
   ```bash
   kmutil showloaded | grep NVRMFB
   ```
@@ -254,7 +254,7 @@ PrimeBridge could not find the `fKva`/`fPhys` pair inside
 `NVRMNVDAFramebuffer`. This usually means a NullMoth layout change or a
 mismatched NVRMFB version.
 
-- Confirm NVRMFB matches NVRM (both 3.1).
+- Confirm NVRMFB matches NVRM (both 3.4.1).
 - Check the log for `fKva found at +0x...`.
 - If the object layout moved, PrimeBridge needs a code change, not a boot-arg.
   Compare `NVRMNVDAFramebuffer` in the installed NVRMFB with the source and
@@ -269,10 +269,10 @@ plutil -extract CFBundleVersion raw -o - /Library/Extensions/NVRMFB.kext/Content
 md5 -q /Library/Extensions/NVRMFB.kext/Contents/MacOS/NVRMFB
 ```
 
-Expected on the test machine: `3.1` and
-`68f020750536144fb8b79c11300927e5`. See [`ARTIFACTS.md`](ARTIFACTS.md) for the
+Expected on the test machine: `3.4.1` and
+`6c0500335c561bb4025852069726a378`. See [`ARTIFACTS.md`](ARTIFACTS.md) for the
 full table. The repo-root `NVRMFB.kext` is 2.7.2 and the repo-root
-`NVRMFB-orig.kext` is 2.6.6; neither belongs on a 3.1 install.
+`NVRMFB-orig.kext` is 2.6.6; neither belongs on a 3.4.1 install.
 
 ## Symptom: `kmutil` says the kext is not authentic or not approved
 

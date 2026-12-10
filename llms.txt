@@ -1,8 +1,8 @@
 # PrimeBridge — current project notes for LLMs
 
-Last updated: 2026-12-01
+Last updated: 2026-12-10
 Project version: 0.4.9
-Target driver: NullMoth 3.1 (patched NVRMFB 3.1)
+Target driver: NullMoth 3.4.1 (patched NVRMFB 3.4.1)
 Test machine: HP Victus 15-fb3xxx (board 8DD0)
 
 PrimeBridge lets macOS render on an NVIDIA GPU through NullMoth's Metal driver
@@ -23,7 +23,7 @@ Working on the HP Victus 15-fb3xxx:
 - `PrimeMode = direct-kva`: NVAccel writes the panel buffer directly, 0 µs copy
   work.
 - Brightness slider and keys work through the iGPU DCN PWM backlight.
-- NullMoth NVRM/NVRMFB/NVAccel/NVRMAGDC at 3.1; PrimeBridge at 0.4.9.
+- NullMoth NVRM/NVRMFB/NVAccel/NVRMAGDC at 3.4.1; PrimeBridge at 0.4.9.
 - Recovery: stock NVRMFB, `-primeoff`, HDMI monitor.
 
 Not working:
@@ -47,7 +47,7 @@ Not working:
 | Panel | 1920x1080 144 Hz |
 | OS | macOS 26.7.3 (25G342) |
 | Bootloader | OpenCore, PrimeBridge.kext injected from EFI |
-| NullMoth | 3.1 |
+| NullMoth | 3.4.1 |
 
 Current boot-args (machine-specific parts included):
 
@@ -72,8 +72,8 @@ nvcursor=0 primehz=144 -nvrmnoflip -nvkmsnosmooth`. Fix PAT must be disabled.
 3. PrimeBridge attaches the GOP framebuffer, calls
    `NVRMNVDAFramebuffer::callPlatformFunction("nvScanoutInfo", ...)` (ABI v2,
    0x50-byte request), and finds the private `fKva` field dynamically by scanning
-   the object for the returned KVA/physical pair. On 3.1 the offset is `0x360`
-   (`NVFBKvaOffset = 864`).
+   the object for the returned KVA/physical pair (on 3.4.1 the offset is `0x368`,
+   `NVFBKvaOffset = 872`; on 3.1 it was `0x360`, `864`).
 4. Staging mode: `fKva` is redirected to cached system RAM; PrimeBridge diffs
    rows against `shadow_` and blits changed rows to the GOP.
 5. Direct mode: if iGPU writes are fast enough (`>= 2.5 GB/s`), geometry and
@@ -111,15 +111,16 @@ Test machine: `RegisterLayout = HawkPoint`, `GCBase = 4704` (`0x1260`),
 
 | File | Version | md5 | Status |
 |---|---|---|---|
-| `NVRMFB-3.1.kext` | 3.1 patched | `68f020750536144fb8b79c11300927e5` | current |
-| `/Library/Extensions/NVRMFB.kext` | 3.1 patched | `68f020750536144fb8b79c11300927e5` | installed |
+| `NVRMFB-3.4.1.kext` | 3.4.1 patched | `6c0500335c561bb4025852069726a378` | current |
+| `backups/nvrmfb/NVRMFB-3.4.1-stock.kext` | 3.4.1 stock | `17905093ff181fadc0717bc761f0386d` | correct rollback |
 | `PrimeBridge-source/build/PrimeBridge.kext` | 0.4.9 | `4adf5843c4383554a0a78200a5195d94` | current |
-| Release `NVRMFB-orig.kext` | 3.1 stock | `a0bb2bdc417ecce51284446f86123d92` | correct rollback |
+| `NVRMFB-3.1.kext` | 3.1 patched | `68f020750536144fb8b79c11300927e5` | historical |
+| Release `NVRMFB-orig.kext` (0.4.9) | 3.1 stock | `a0bb2bdc417ecce51284446f86123d92` | historical 3.1 rollback |
 | Repo-root `NVRMFB.kext` | 2.7.2 patched | `57178f24ec267919d2d31e46252df76d` | legacy, do not install |
-| Repo-root `NVRMFB-orig.kext` | 2.6.6 stock | `9e572e35f6734e5f2b5b2d8faac04cc4` | wrong version, do not use as 3.1 rollback |
+| Repo-root `NVRMFB-orig.kext` | 2.6.6 stock | `9e572e35f6734e5f2b5b2d8faac04cc4` | wrong version, do not use as 3.4.1 rollback |
 
-The release stock 3.1 rollback is in
-`/Users/username/Downloads/PrimeBridge-release/PrimeBridge-0.4.9/NVRMFB-orig.kext`.
+The stock 3.4.1 rollback is backed up at
+`backups/nvrmfb/NVRMFB-3.4.1-stock.kext`.
 See `docs/ARTIFACTS.md`.
 
 ## Commands
@@ -134,7 +135,7 @@ sudo ./scripts/uninstall.sh          # restore newest stock NVRMFB
 sudo ./scripts/uninstall.sh --efi    # also disable PrimeBridge in OpenCore
 ```
 
-`install-nvrmfb.sh` defaults to `NVRMFB-3.1.kext`. The root
+`install-nvrmfb.sh` defaults to `NVRMFB-3.4.1.kext`. The root
 `install-nvrmfb.sh` is a compatibility wrapper. The installer creates timestamped
 backups under `backups/nvrmfb/` and verifies the auxiliary kernel collection.
 The uninstaller does not use the repo-root 2.6.6 backup.
@@ -163,7 +164,7 @@ are in `docs/MULTI-DISPLAY.md`.
 
 ## Constraints and gotchas
 
-- Do not use the repo-root 2.6.6 or 2.7.2 NVRMFB with NullMoth 3.1.
+- Do not use the repo-root 2.6.6, 2.7.2, or 3.1 NVRMFB with NullMoth 3.4.1.
 - Do not enable any `Fix PAT` kernel patch; it breaks write-combining and forces
   staging mode.
 - `nvfbforce=1` only works while the NVIDIA HDMI port is empty.
@@ -183,7 +184,7 @@ are in `docs/MULTI-DISPLAY.md`.
 | `README.md` | Overview, status, quick start |
 | `docs/INSTALL.md` | Full install |
 | `docs/UNINSTALL.md` | Removal and rollback |
-| `docs/BUILDING.md` | Build PrimeBridge and NVRMFB 3.1 |
+| `docs/BUILDING.md` | Build PrimeBridge and NVRMFB 3.4.1 |
 | `docs/ARCHITECTURE.md` | Data path, redirect, direct mode, brightness, PAT |
 | `docs/MULTI-DISPLAY.md` | USB-C/HDMI routing, blocker, `nvfbforce=2` design |
 | `docs/TROUBLESHOOTING.md` | Symptom-by-symptom diagnosis |

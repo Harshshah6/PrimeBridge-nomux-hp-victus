@@ -237,7 +237,7 @@ Multi-display changes are riskier than the current single-display path. Before
 testing:
 
 - keep a known-good EFI on a USB stick;
-- keep the stock 3.1 NVRMFB in `backups/nvrmfb/`;
+- keep the stock 3.4.1 NVRMFB in `backups/nvrmfb/`;
 - know the `-primeoff` escape hatch;
 - have an HDMI monitor available, because it is also the recovery display for
   the NVIDIA stack.
@@ -249,7 +249,7 @@ changing anything.
 ## References
 
 - Patch: `NVRMFB-patch/nvfbforce-2.9.patch`
-- NVRMFB source: `kexts/NVRMFB/fb/nvrm-fb.cpp` in the NullMoth 3.1 tree
+- NVRMFB source: `kexts/NVRMFB/fb/nvrm-fb.cpp` in the NullMoth 3.4.1 tree
 - Selection code: `PrimeBridge-source/src/PrimeBridge.cpp`,
   `findNvidiaFramebuffer()` and `attachNvidiaScanout()`
 - Test procedure: [`TESTING.md`](TESTING.md)

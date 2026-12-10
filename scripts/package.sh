@@ -7,7 +7,7 @@
 #                        [--out PATH] [--no-build] [--force]
 #
 # The stock rollback is deliberately required: the repo-root NVRMFB-orig.kext is
-# NullMoth 2.6.6 and is not a valid 3.1 rollback.
+# NullMoth 2.6.6 and is not a valid 3.4.1 rollback.
 
 set -euo pipefail
 
@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 VERSION="$(sed -n 's/.*PRIMEBRIDGE_VERSION "\(.*\)".*/\1/p' "$REPO_ROOT/PrimeBridge-source/src/version.h" | head -1)"
-NVFB="$REPO_ROOT/NVRMFB-3.1.kext"
+NVFB="$REPO_ROOT/NVRMFB-3.4.1.kext"
 STOCK=""
 OUT=""
 BUILD=1
@@ -28,9 +28,9 @@ usage() {
 Build a PrimeBridge release zip.
 
 Options:
-  --stock-kext PATH  Stock NullMoth 3.1 NVRMFB for rollback (required unless
+  --stock-kext PATH  Stock NullMoth 3.4.1 NVRMFB for rollback (required unless
                      a valid NVRMFB-orig.kext exists at the repo root)
-  --nvrmfb PATH      Patched NVRMFB (default: NVRMFB-3.1.kext)
+  --nvrmfb PATH      Patched NVRMFB (default: NVRMFB-3.4.1.kext)
   --version VER      Override the version from src/version.h
   --out PATH         Output zip (default: release/PrimeBridge-<version>.zip)
   --no-build         Use the existing PrimeBridge build
@@ -62,18 +62,18 @@ done
 [ -d "$NVFB" ] || die "missing patched NVRMFB: $NVFB"
 
 if [ -z "$STOCK" ]; then
-    if [ -d "$REPO_ROOT/NVRMFB-orig.kext" ] && [ "$(kext_version "$REPO_ROOT/NVRMFB-orig.kext")" = "3.1" ]; then
+    if [ -d "$REPO_ROOT/NVRMFB-orig.kext" ] && [ "$(kext_version "$REPO_ROOT/NVRMFB-orig.kext")" = "3.4.1" ]; then
         STOCK="$REPO_ROOT/NVRMFB-orig.kext"
     else
         cat >&2 <<EOF
-A stock NullMoth 3.1 rollback kext is required.
+A stock NullMoth 3.4.1 rollback kext is required.
 
 Pass it explicitly, for example:
   ./scripts/package.sh --stock-kext /path/to/NVRMFB-orig.kext
 
-The stock 3.1 build used by this project has md5
-a0bb2bdc417ecce51284446f86123d92. The repo-root NVRMFB-orig.kext is 2.6.6
-and must not be shipped as a 3.1 rollback.
+The stock 3.4.1 build used by this project has md5
+17905093ff181fadc0717bc761f0386d. The repo-root NVRMFB-orig.kext is 2.6.6
+and must not be shipped as a 3.4.1 rollback.
 EOF
         exit 1
     fi
@@ -83,7 +83,7 @@ fi
 
 NV_VER="$(kext_version "$NVFB")"
 ST_VER="$(kext_version "$STOCK")"
-[ "$NV_VER" = "3.1" ] || die "patched NVRMFB is version ${NV_VER:-?}, expected 3.1"
+[ "$NV_VER" = "3.4.1" ] || die "patched NVRMFB is version ${NV_VER:-?}, expected 3.4.1"
 [ "$ST_VER" = "$NV_VER" ] || die "stock rollback is version ${ST_VER:-?}, expected $NV_VER"
 kext_is_patched "$NVFB" || die "the patched NVRMFB has no nvfbforce marker"
 if kext_is_patched "$STOCK"; then die "the stock rollback still has the nvfbforce marker"; fi

@@ -10,7 +10,7 @@ pushes, tags, or uploads automatically; those are explicit maintainer actions.
 - `PrimeBridge-source/Info.plist` must have the same `CFBundleVersion` and
   `CFBundleShortVersionString`.
 - `CHANGELOG.md` gets a dated section for the release.
-- The NVRMFB version tracks NullMoth (for example `3.1`), not PrimeBridge.
+- The NVRMFB version tracks NullMoth (for example `3.4.1`), not PrimeBridge.
 - A release must state the exact NullMoth version it targets and whether it is
   the patched or stock NVRMFB.
 
@@ -45,8 +45,8 @@ cd /Users/username/Downloads/PrimeBridge
 
 ./scripts/verify-release.sh \
   --primebridge PrimeBridge-source/build/PrimeBridge.kext \
-  --nvrmfb NVRMFB-3.1.kext \
-  --stock /Users/username/Downloads/PrimeBridge-release/PrimeBridge-0.4.9/NVRMFB-orig.kext \
+  --nvrmfb NVRMFB-3.4.1.kext \
+  --stock backups/nvrmfb/NVRMFB-3.4.1-stock.kext \
   --patch NVRMFB-patch/nvfbforce-2.9.patch
 ```
 
@@ -55,7 +55,7 @@ If you have a NullMoth checkout, also verify that the patch applies:
 ```bash
 ./scripts/verify-release.sh \
   --primebridge PrimeBridge-source/build/PrimeBridge.kext \
-  --nvrmfb NVRMFB-3.1.kext \
+  --nvrmfb NVRMFB-3.4.1.kext \
   --stock /path/to/NVRMFB-orig.kext \
   --source /tmp/nm-latest
 ```
@@ -67,7 +67,7 @@ that differs from the recorded one), and `2` for failures.
 
 ```bash
 ./scripts/package.sh \
-  --stock-kext /Users/username/Downloads/PrimeBridge-release/PrimeBridge-0.4.9/NVRMFB-orig.kext
+  --stock-kext backups/nvrmfb/NVRMFB-3.4.1-stock.kext
 ```
 
 Output:
@@ -79,9 +79,9 @@ release/PrimeBridge-<version>.zip
 
 The script:
 
-- requires the patched NVRMFB to be 3.1 and contain `nvfbforce`;
+- requires the patched NVRMFB to be 3.4.1 and contain `nvfbforce`;
 - requires the stock rollback to be the same version and contain no `nvfbforce`;
-- refuses the repo-root 2.6.6 `NVRMFB-orig.kext` as a 3.1 rollback;
+- refuses the repo-root 2.6.6 `NVRMFB-orig.kext` as a 3.4.1 rollback;
 - builds PrimeBridge unless `--no-build` is given;
 - stages the kexts, scripts, docs, licenses, README, and changelog;
 - writes `MD5SUMS.txt`;
@@ -114,14 +114,14 @@ available.
 ```markdown
 ## PrimeBridge 0.4.9
 
-Target: NullMoth 3.1, patched NVRMFB 3.1.
+Target: NullMoth 3.4.1, patched NVRMFB 3.4.1.
 Tested on: HP Victus 15-fb3xxx (Ryzen 7 7445HS, Radeon 740M, RTX 4050 Laptop,
 1920x1080 144 Hz), macOS 26.7.3.
 
 ### What works
 - Internal panel at 144 Hz with direct scanout.
 - Brightness slider and keys.
-- NullMoth 3.1 NVRM/NVRMFB/NVAccel/NVRMAGDC.
+- NullMoth 3.4.1 NVRM/NVRMFB/NVAccel/NVRMAGDC.
 
 ### Known limits
 - No simultaneous internal + external extended desktop yet.

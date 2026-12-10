@@ -5,7 +5,7 @@
 **NVIDIA-accelerated macOS on the internal screen of MUX-less AMD laptops**
 
 ![version](https://img.shields.io/badge/version-0.4.9-blue)
-![NullMoth](https://img.shields.io/badge/NullMoth-3.1-black)
+![NullMoth](https://img.shields.io/badge/NullMoth-3.4.1-black)
 ![tested](https://img.shields.io/badge/tested-HP%20Victus%2015--fb3xxx-red)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -27,17 +27,17 @@ This fork is tuned for one machine and verified on it:
 | iGPU | Radeon 740M, `1002:1901`, HawkPoint2, GC 11.0.4 / DCN 3.1.4 |
 | dGPU | GeForce RTX 4050 Laptop, `10de:28a1` |
 | Panel | 1920x1080, 144 Hz |
-| Software | macOS 26.7.3 (25G342), NullMoth 3.1, PrimeBridge 0.4.9 |
+| Software | macOS 26.7.3 (25G342), NullMoth 3.4.1, PrimeBridge 0.4.9 |
 
 On this machine the internal panel runs at **144.00 Hz reported / 143.6–143.8 Hz measured** with **direct scanout** (`PrimeMode = direct-kva`: NVAccel writes the panel buffer itself, 0 µs copy work) and working **brightness** through the iGPU's DCN PWM backlight.
 
-Upstream PrimeBridge 0.4.8 still targets the Acer Nitro V 15 (Ryzen 5 7535HS, Radeon 680M, RTX 4050 Laptop, NullMoth 2.6.3). This fork adds Phoenix/Hawk Point layouts and NullMoth 3.1 support.
+Upstream PrimeBridge 0.4.8 still targets the Acer Nitro V 15 (Ryzen 5 7535HS, Radeon 680M, RTX 4050 Laptop, NullMoth 2.6.3). This fork adds Phoenix/Hawk Point layouts and NullMoth 3.4.1 support (previously verified on 3.1).
 
 ### What works
 
 - Internal panel at 144 Hz with direct scanout.
 - Brightness slider and brightness keys.
-- NullMoth 3.1 (NVRM, NVRMFB, NVAccel, NVRMAGDC).
+- NullMoth 3.4.1 (NVRM, NVRMFB, NVAccel, NVRMAGDC).
 - Recovery through a stock NVRMFB and `-primeoff`.
 
 ### Not there yet
@@ -51,7 +51,7 @@ Upstream PrimeBridge 0.4.8 still targets the Acer Nitro V 15 (Ryzen 5 7535HS, Ra
 ## Requirements
 
 - An AMD APU with a Radeon 680M (`1002:1681`) or Phoenix/Hawk Point 740M/760M/780M (`1002:15BF`, `15C8`, `1900`, `1901`). The register layout is selected from the PCI ID.
-- **NullMoth 3.1** installed and booting on an external monitor. The patched NVRMFB in this repo is built for 3.1.
+- **NullMoth 3.4.1** installed and booting on an external monitor. The patched NVRMFB in this repo is built for 3.4.1.
 - At least one HDMI connector wired to the NVIDIA GPU. For the current single-display mode it must be empty at boot.
 - macOS already booting normally. PrimeBridge does not fix USB mapping, graphics bring-up, or boot problems.
 - A 32 bpp firmware framebuffer inside the iGPU's BAR0. PrimeBridge refuses anything else.
@@ -100,13 +100,13 @@ Read [`docs/INSTALL.md`](docs/INSTALL.md) for the full walkthrough. The short ve
 | Path | What it is |
 |---|---|
 | `PrimeBridge-source/` | PrimeBridge driver sources and build entry point |
-| `NVRMFB-patch/` | `nvfbforce` patch for NullMoth 2.9–3.1 and NullMoth's license/notice |
+| `NVRMFB-patch/` | `nvfbforce` patch for NullMoth 2.9–3.4.1 and NullMoth's license/notice |
 | `scripts/` | `doctor`, `install-nvrmfb`, `uninstall`, `build`, `package`, `verify-release` |
 | `docs/` | User, build, architecture, testing, and release documentation |
 | `install-nvrmfb.sh` | Compatibility wrapper for `scripts/install-nvrmfb.sh` |
-| `NVRMFB-3.1.kext` | Verified patched 3.1 build (gitignored artifact) |
-| `NVRMFB.kext` | Legacy patched 2.7.2 build — **not** 3.1 (gitignored artifact) |
-| `NVRMFB-orig.kext` | Legacy stock 2.6.6 — **not** a 3.1 rollback (gitignored artifact) |
+| `NVRMFB-3.4.1.kext` | Patched 3.4.1 build (gitignored artifact) |
+| `NVRMFB.kext` | Legacy patched 2.7.2 build — **not** 3.4.1 (gitignored artifact) |
+| `NVRMFB-orig.kext` | Legacy stock 2.6.6 — **not** a 3.4.1 rollback (gitignored artifact) |
 
 See [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md) before using any kext from this folder.
 
@@ -137,4 +137,4 @@ Include the laptop model, PCI IDs, panel resolution, macOS/NullMoth/PrimeBridge 
 
 PrimeBridge (`PrimeBridge-source/`, `scripts/`, and the docs) is under the [MIT License](LICENSE).
 
-`NVRMFB-patch/` and the patched `NVRMFB.kext` are derived from NullMoth 2.6.x–3.1 and stay under the [PolyForm Noncommercial License 1.0.0](NVRMFB-patch/NullMoth-LICENSE): noncommercial use only. Copyright (c) 2026 NullMoth Systems. This project is not affiliated with NullMoth Systems.
+`NVRMFB-patch/` and the patched `NVRMFB.kext` are derived from NullMoth 2.6.x–3.4.1 and stay under the [PolyForm Noncommercial License 1.0.0](NVRMFB-patch/NullMoth-LICENSE): noncommercial use only. Copyright (c) 2026 NullMoth Systems. This project is not affiliated with NullMoth Systems.

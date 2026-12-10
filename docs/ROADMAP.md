@@ -1,6 +1,6 @@
 # Roadmap
 
-This is the prioritized work after PrimeBridge 0.4.9 / NullMoth 3.1. Items are
+This is the prioritized work after PrimeBridge 0.4.9 / NullMoth 3.4.1. Items are
 ordered by user value and risk, not by difficulty.
 
 ## Current: 0.4.9
@@ -10,7 +10,7 @@ Working on the HP Victus 15-fb3xxx:
 - internal panel at 144 Hz through the AMD GOP framebuffer,
 - `PrimeMode = direct-kva` with 0 µs copy work,
 - brightness through the iGPU's DCN PWM backlight,
-- NullMoth 3.1 (NVRM, NVRMFB, NVAccel, NVRMAGDC),
+- NullMoth 3.4.1 (NVRM, NVRMFB, NVAccel, NVRMAGDC),
 - recovery with a stock NVRMFB and `-primeoff`.
 
 Not working:
@@ -62,7 +62,7 @@ mode, and dragging a window between them works without a freeze.
 ## 0.6.0 — portability
 
 - [ ] Validate on another Phoenix/Hawk Point laptop (740M/760M/780M).
-- [ ] Validate on a Radeon 680M laptop with NullMoth 3.1.
+- [ ] Validate on a Radeon 680M laptop with NullMoth 3.4.1.
 - [ ] Make the forced EDID resolution/refresh configurable instead of a compiled
       1920x1080@144 blob.
 - [ ] Detect the GOP geometry and synthesize a matching EDID at runtime where

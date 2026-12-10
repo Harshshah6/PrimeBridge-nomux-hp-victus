@@ -86,25 +86,31 @@ fi
 if [ -n "$RESTORE" ]; then
     [ -d "$RESTORE" ] || die "not a directory: $RESTORE"
 else
-    # Prefer the newest backup that is actually stock.
+    # Prefer the newest backup that is actually stock (and matches loaded NVRM if known).
     if [ -d "$BACKUP_DIR" ]; then
+        NVRM_VER_CUR="$(loaded_kext_line com.nullmoth.NVRM | sed -n 's/.*(\([^)]*\)).*/\1/p')"
         while IFS= read -r k; do
             [ -d "$k" ] || continue
-            if ! kext_is_patched "$k"; then RESTORE="$k"; break; fi
+            if ! kext_is_patched "$k"; then
+                if [ -z "$NVRM_VER_CUR" ] || [ "$(kext_version "$k")" = "$NVRM_VER_CUR" ]; then
+                    RESTORE="$k"; break
+                fi
+                [ -n "$RESTORE" ] || RESTORE="$k"
+            fi
         done <<EOF
-$(ls -1 "$BACKUP_DIR"/*.kext 2>/dev/null | sort -r || true)
+$(ls -1d "$BACKUP_DIR"/*.kext 2>/dev/null | sort -r || true)
 EOF
     fi
 fi
 
 if [ -z "$RESTORE" ]; then
-    # Never silently use the legacy 2.6.6 root backup with NullMoth 3.1.
+    # Never silently use the legacy 2.6.6 root backup with NullMoth 3.4.1.
     if [ -d "$REPO_ROOT/NVRMFB-orig.kext" ]; then
         v="$(kext_version "$REPO_ROOT/NVRMFB-orig.kext")"
-        if [ "$v" = "3.1" ]; then
+        if [ "$v" = "3.4.1" ]; then
             RESTORE="$REPO_ROOT/NVRMFB-orig.kext"
         else
-            warn "$REPO_ROOT/NVRMFB-orig.kext is version ${v:-?}, not a 3.1 rollback; refusing to use it."
+            warn "$REPO_ROOT/NVRMFB-orig.kext is version ${v:-?}, not a 3.4.1 rollback; refusing to use it."
         fi
     fi
 fi
@@ -113,12 +119,11 @@ if [ -z "$RESTORE" ]; then
     cat >&2 <<EOF
 No stock NVRMFB backup found.
 
-Pass the stock 3.1 kext explicitly, for example:
+Pass the stock 3.4.1 kext explicitly, for example:
   sudo $0 --restore /path/to/NVRMFB-orig.kext
 
-The release folder's NVRMFB-orig.kext (md5 a0bb2bdc417ecce51284446f86123d92)
-is the stock NullMoth 3.1 build. The repo-root NVRMFB-orig.kext is 2.6.6 and
-must not be used while NullMoth 3.1 is installed.
+The stock NullMoth 3.4.1 build has md5 17905093ff181fadc0717bc761f0386d.
+The repo-root NVRMFB-orig.kext is 2.6.6 and must not be used while NullMoth 3.4.1 is installed.
 EOF
     exit 1
 fi

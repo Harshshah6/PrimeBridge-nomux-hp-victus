@@ -5,7 +5,7 @@ There are two independent build products:
 1. **PrimeBridge.kext** — the bridge driver. Built from `PrimeBridge-source/`
    with the Command Line Tools.
 2. **NVRMFB.kext** — NullMoth's framebuffer with the `nvfbforce` patch. Built
-   from NullMoth 3.1 plus NVIDIA's open-gpu-kernel-modules 620.70.06.
+   from NullMoth 3.4.1 plus NVIDIA's open-gpu-kernel-modules 620.70.06.
 
 You only need to rebuild PrimeBridge when its source changes. You need to rebuild
 NVRMFB when NullMoth changes or when you modify the patch.
@@ -83,12 +83,12 @@ maintained by hand and must match `version.h`.
 `CFBundleShortVersionString`. `scripts/build.sh` refuses to finish if they
 disagree. When you bump the version, update both files and `CHANGELOG.md`.
 
-## Build NVRMFB 3.1 with `nvfbforce`
+## Build NVRMFB 3.4.1 with `nvfbforce`
 
-This reproduces the patched 3.1 kext. The steps below are the maintained
+This reproduces the patched 3.4.1 kext. The steps below are the maintained
 recipe.
 
-### 1. Get the NullMoth 3.1 source and apply the patch
+### 1. Get the NullMoth 3.4.1 source and apply the patch
 
 ```bash
 cd /tmp
@@ -96,7 +96,7 @@ rm -rf nm-latest
 git clone --filter=blob:none --no-checkout \
   https://github.com/nullmoth/nvidia-macos-driver.git nm-latest
 cd nm-latest
-git checkout v3.1
+git checkout v3.4.1
 git apply /Users/username/Downloads/PrimeBridge/NVRMFB-patch/nvfbforce-2.9.patch
 git status --short
 ```
@@ -144,31 +144,31 @@ Do **not** use `ogkm-620.70.06-nm3.1.tmp`; it has only three of the seven
 patches and fails with `nvkms-kapi.h has no colorRange/colorFormat`.
 
 ```bash
-rm -rf /tmp/ogkm31
-cp -R "$HOME/Library/Caches/PrimeBridge/ogkm-620.70.06" /tmp/ogkm31
-rm -rf /tmp/ogkm31/.git
-: > /tmp/ogkm31/.nm-patches
-cd /tmp/ogkm31
+rm -rf /tmp/ogkm341
+cp -R "$HOME/Library/Caches/PrimeBridge/ogkm-620.70.06" /tmp/ogkm341
+rm -rf /tmp/ogkm341/.git
+: > /tmp/ogkm341/.nm-patches
+cd /tmp/ogkm341
 for f in /tmp/nm-latest/kexts/NVRM/patches/*.patch; do
   ok=0
   for root in "" "src/nvidia-modeset"; do
-    if ( cd "/tmp/ogkm31/$root" \
-         && patch -p1 --fuzz=0 --dry-run < "$f" >/dev/null 2>&1 \
-         && patch -p1 --fuzz=0 --no-backup-if-mismatch < "$f" >/dev/null ); then
+    if ( cd "/tmp/ogkm341/$root" \
+         && patch -t -p1 --fuzz=0 --dry-run < "$f" >/dev/null 2>&1 \
+         && patch -t -p1 --fuzz=0 --no-backup-if-mismatch < "$f" >/dev/null ); then
       ok=1; break
     fi
   done
   [ "$ok" = 1 ] || { echo "FAILED: $(basename "$f")"; exit 2; }
-  basename "$f" >> /tmp/ogkm31/.nm-patches
+  basename "$f" >> /tmp/ogkm341/.nm-patches
 done
-find /tmp/ogkm31/src -name '*.orig' -delete
+find /tmp/ogkm341/src -name '*.orig' -delete
 ```
 
 Then apply the four `NV_DARWIN` header edits that NullMoth's
 `build/build_rm620.sh` performs:
 
 ```bash
-python3 - /tmp/ogkm31 <<'PY'
+python3 - /tmp/ogkm341 <<'PY'
 import os, sys
 t = sys.argv[1]
 def edit(rel, old, new):
@@ -196,9 +196,9 @@ record must not be used.
 ### 3. Build NVRMFB
 
 ```bash
-rm -rf /tmp/nmbuild31 && mkdir -p /tmp/nmbuild31
+rm -rf /tmp/nmbuild341 && mkdir -p /tmp/nmbuild341
 cd /tmp/nm-latest
-OGKM=/tmp/ogkm31 bash build/fb_build.sh kexts /tmp/nmbuild31
+OGKM=/tmp/ogkm341 bash build/fb_build.sh kexts /tmp/nmbuild341
 ```
 
 A good build prints something like:
@@ -206,7 +206,7 @@ A good build prints something like:
 ```
 nvrmfb warnings 0 (ceiling 0)
 nvrmfb-link warnings 0 (ceiling 0)
-NVRMFB <md5> 415160 B, warnings 0
+NVRMFB <md5> 420504 B, warnings 0
 ```
 
 Warnings are not acceptable for a release. Investigate them before packaging.
@@ -218,15 +218,15 @@ ad-hoc sign the bundle:
 
 ```bash
 cd /Users/username/Downloads/PrimeBridge
-rm -rf NVRMFB-3.1.kext && mkdir -p NVRMFB-3.1.kext/Contents/MacOS
-cp /tmp/nmbuild31/NVRMFB.kext/Contents/MacOS/NVRMFB \
-   NVRMFB-3.1.kext/Contents/MacOS/NVRMFB
+rm -rf NVRMFB-3.4.1.kext && mkdir -p NVRMFB-3.4.1.kext/Contents/MacOS
+cp /tmp/nmbuild341/NVRMFB.kext/Contents/MacOS/NVRMFB \
+   NVRMFB-3.4.1.kext/Contents/MacOS/NVRMFB
 cp /tmp/nm-latest/kexts/NVRMFB/fb/Info.plist \
-   NVRMFB-3.1.kext/Contents/Info.plist
-plutil -replace CFBundleVersion -string 3.1 NVRMFB-3.1.kext/Contents/Info.plist
-plutil -replace CFBundleShortVersionString -string 3.1 NVRMFB-3.1.kext/Contents/Info.plist
-chmod -R 755 NVRMFB-3.1.kext
-codesign -f -s - NVRMFB-3.1.kext
+   NVRMFB-3.4.1.kext/Contents/Info.plist
+plutil -replace CFBundleVersion -string 3.4.1 NVRMFB-3.4.1.kext/Contents/Info.plist
+plutil -replace CFBundleShortVersionString -string 3.4.1 NVRMFB-3.4.1.kext/Contents/Info.plist
+chmod -R 755 NVRMFB-3.4.1.kext
+codesign -f -s - NVRMFB-3.4.1.kext
 ```
 
 Do not replace the installed kext yet. Verify first.
@@ -236,48 +236,47 @@ Do not replace the installed kext yet. Verify first.
 ```bash
 ./scripts/verify-release.sh \
   --primebridge PrimeBridge-source/build/PrimeBridge.kext \
-  --nvrmfb NVRMFB-3.1.kext \
-  --stock /Users/username/Downloads/PrimeBridge-release/PrimeBridge-0.4.9/NVRMFB-orig.kext
+  --nvrmfb NVRMFB-3.4.1.kext \
+  --stock backups/nvrmfb/NVRMFB-3.4.1-stock.kext
 ```
 
 Manual checks:
 
 ```bash
-plutil -extract CFBundleVersion raw -o - NVRMFB-3.1.kext/Contents/Info.plist
-strings NVRMFB-3.1.kext/Contents/MacOS/NVRMFB | grep -c nvfbforce
-kextlibs -xml NVRMFB-3.1.kext 2>/dev/null | grep -c '<key>'
-codesign -dv NVRMFB-3.1.kext 2>&1 | head
+plutil -extract CFBundleVersion raw -o - NVRMFB-3.4.1.kext/Contents/Info.plist
+strings NVRMFB-3.4.1.kext/Contents/MacOS/NVRMFB | grep -c nvfbforce
+kextlibs -xml NVRMFB-3.4.1.kext 2>/dev/null | grep -c '<key>'
+codesign -dv NVRMFB-3.4.1.kext 2>&1 | head
 ```
 
-The patched 3.1 build is expected to have 507 undefined symbols, matching stock
-3.1. 3.0 had 505. The signed binary is 436704 bytes, md5
-`68f020750536144fb8b79c11300927e5`, sha256
-`13e22694377469b515474a6c2b4124d336eadc9f1c353e975c13970cae3a3302`. A
+The patched 3.4.1 build has 509 undefined symbols, matching stock 3.4.1.
+The signed binary is 442080 bytes, md5 `6c0500335c561bb4025852069726a378`,
+sha256 `546dab39b3a3b570b3403a2c96171a7f669818b529a6f81f357253df331020c3`. A
 rebuild may differ if the toolchain or source changes; record the new hash in
 [`ARTIFACTS.md`](ARTIFACTS.md).
 
 ### 6. Install
 
 ```bash
-sudo ./scripts/install-nvrmfb.sh --kext ./NVRMFB-3.1.kext
+sudo ./scripts/install-nvrmfb.sh --kext ./NVRMFB-3.4.1.kext
 ```
 
 Then reboot and run `./scripts/doctor.sh`. See [`INSTALL.md`](INSTALL.md).
 
-## Rebuilding the stock 3.1 rollback
+## Rebuilding the stock 3.4.1 rollback
 
-If you do not have the release-folder stock kext, build NVRMFB from the same
-NullMoth 3.1 tree **without** applying `nvfbforce-2.9.patch`, then package and
+If you do not have a stock kext backup, build NVRMFB from the same
+NullMoth 3.4.1 tree **without** applying `nvfbforce-2.9.patch`, then package and
 sign it the same way. Verify that `strings ... | grep -c nvfbforce` is `0`.
 Install it only when rolling back.
 
-Do not use the repo-root `NVRMFB-orig.kext` (2.6.6) for a 3.1 rollback.
+Do not use the repo-root `NVRMFB-orig.kext` (2.6.6) for a 3.4.1 rollback.
 
 ## Packaging a release
 
 ```bash
 ./scripts/package.sh \
-  --stock-kext /Users/username/Downloads/PrimeBridge-release/PrimeBridge-0.4.9/NVRMFB-orig.kext
+  --stock-kext backups/nvrmfb/NVRMFB-3.4.1-stock.kext
 ```
 
 See [`RELEASE.md`](RELEASE.md).
