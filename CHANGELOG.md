@@ -11,6 +11,8 @@ All notable changes to PrimeBridge are recorded here. The project uses a
 - Updated target NullMoth driver support to **3.4.1** (NVRM, NVRMFB, NVAccel, NVRMAGDC).
 - Verified `NVRMFB-patch/nvfbforce-2.9.patch` applies cleanly to NullMoth `v3.4.1` and `nvrm_vram_abi.h` / `nvScanoutInfo` / `fKva`+`fPhys` / `NVRMBacklight` remain compatible.
 - Built and ad-hoc signed patched `NVRMFB-3.4.1.kext` (0 warnings, 509 undefined symbols matching stock 3.4.1).
+- Added multi-display `nvfbforce=2` / `nvfbforce=3` support (`PrimeBridgeInternalHead` tagging, `nvfb-displays` / `nvfb-connectors` diagnostics, `adoptRelightMode` hotplug recovery, and internal framebuffer selection in `PrimeBridge`), plus boot-time external-display bypass (`PrimeMode = bypass-external-display` so NullMoth keeps hardware flips via `debug.nvaccel_iop_flip=1` without `-nvrmnoflip`) and HDMI hotplug mirroring (`PrimeMode = hotplug-mirror` with monitor-native resolution/refresh and nearest-neighbor scaling onto the internal GOP panel).
+- Sped up PrimeBridge boot handoff (50 ms boot poll, same-tick `iop` check, and 4-tick `probeIgpu` trigger instead of 16 ticks; avoided the 60 s `built-in` delay under `nvfbforce >= 2` via `PrimeBridgeInternalHead`).
 - Updated `scripts/install-nvrmfb.sh`, `scripts/doctor.sh`, `scripts/verify-release.sh`, `scripts/package.sh`, `scripts/uninstall.sh`, and documentation for NullMoth 3.4.1.
 
 ### Documentation and tooling

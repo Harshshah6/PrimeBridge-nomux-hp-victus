@@ -53,14 +53,16 @@ Current boot-args (machine-specific parts included):
 
 ```
 -v debug=0x100 keepsyms=1 -vi2c-force-polling revpatch=sbvmm
-nvfb=1 nvaccel=1 nvfbheads=4 -nvkmsnosmooth
+nvfb=1 nvaccel=1 nvfbheads=2 -nvkmsnosmooth
 amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0
-gfxrst=4 nvrmholdcap=120 nvfbforce=1 nvcursor=0 primehz=144
--nvrmnoflip -broadtekp2poff -broadtekbeta
+gfxrst=4 nvrmholdcap=120 nvfbforce=2 nvcursor=0 primehz=144
+-broadtekp2poff -broadtekbeta
 ```
 
-PrimeBridge/NullMoth-relevant: `nvfb=1 nvaccel=1 nvfbheads=4 nvfbforce=1
-nvcursor=0 primehz=144 -nvrmnoflip -nvkmsnosmooth`. Fix PAT must be disabled.
+PrimeBridge/NullMoth-relevant: `nvfb=1 nvaccel=1 nvfbheads=2 nvfbforce=2
+nvcursor=0 primehz=144 -nvkmsnosmooth`. Omit `-nvrmnoflip` (PrimeBridge clears
+`debug.nvaccel_iop_flip` dynamically only when driving the internal panel).
+Fix PAT must be disabled.
 
 ## Architecture in one screen
 
@@ -111,9 +113,9 @@ Test machine: `RegisterLayout = HawkPoint`, `GCBase = 4704` (`0x1260`),
 
 | File | Version | md5 | Status |
 |---|---|---|---|
-| `NVRMFB-3.4.1.kext` | 3.4.1 patched | `6c0500335c561bb4025852069726a378` | current |
+| `NVRMFB-3.4.1.kext` | 3.4.1 patched | `45d6d7f72010a95d243d8cc01a74d0fe` | current |
 | `backups/nvrmfb/NVRMFB-3.4.1-stock.kext` | 3.4.1 stock | `17905093ff181fadc0717bc761f0386d` | correct rollback |
-| `PrimeBridge-source/build/PrimeBridge.kext` | 0.4.9 | `4adf5843c4383554a0a78200a5195d94` | current |
+| `PrimeBridge-source/build/PrimeBridge.kext` | 0.4.9 | `f1a0643cbc15e1c1121886d1c488dd51` | current |
 | `NVRMFB-3.1.kext` | 3.1 patched | `68f020750536144fb8b79c11300927e5` | historical |
 | Release `NVRMFB-orig.kext` (0.4.9) | 3.1 stock | `a0bb2bdc417ecce51284446f86123d92` | historical 3.1 rollback |
 | Repo-root `NVRMFB.kext` | 2.7.2 patched | `57178f24ec267919d2d31e46252df76d` | legacy, do not install |

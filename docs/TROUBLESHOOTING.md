@@ -65,10 +65,15 @@ nvram boot-args
 Required for the current design:
 
 ```
-nvfb=1 nvaccel=1 nvfbforce=1 nvcursor=0 primehz=144 -nvrmnoflip
+nvfb=1 nvaccel=1 nvfbforce=2 nvcursor=0 primehz=144
 ```
 
-- `nvfbforce=1` creates the fake head only while the NVIDIA HDMI port is empty.
+- `-nvrmnoflip` is no longer needed and slows down external displays booted over
+  HDMI; PrimeBridge sets `debug.nvaccel_iop_flip=0` itself only when driving the
+  internal panel (`direct-kva` or `hotplug-mirror`).
+- `nvfbforce=1` creates the fake head only while the NVIDIA HDMI port is empty;
+  `nvfbforce=2` enables external bypass on HDMI boot and monitor-native hotplug
+  mirroring when HDMI is plugged in later.
 - `-primeoff` disables PrimeBridge.
 - `primecarve=0` keeps staging mode (slower, but avoids direct-mode issues).
 - `nvfb=0` or `nvaccel=0` prevents NullMoth from providing a head.
@@ -270,7 +275,7 @@ md5 -q /Library/Extensions/NVRMFB.kext/Contents/MacOS/NVRMFB
 ```
 
 Expected on the test machine: `3.4.1` and
-`6c0500335c561bb4025852069726a378`. See [`ARTIFACTS.md`](ARTIFACTS.md) for the
+`45d6d7f72010a95d243d8cc01a74d0fe`. See [`ARTIFACTS.md`](ARTIFACTS.md) for the
 full table. The repo-root `NVRMFB.kext` is 2.7.2 and the repo-root
 `NVRMFB-orig.kext` is 2.6.6; neither belongs on a 3.4.1 install.
 

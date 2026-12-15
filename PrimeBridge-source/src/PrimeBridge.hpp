@@ -82,6 +82,21 @@ private:
     uint32_t            mirrorExternal_  {0};  // 0 = off (fastest, internal-only); primemirror=1 re-enables external mirror
     uint32_t            directVram_      {0};
     uint32_t            pixelFmt_        {1};  // default: BGRX8888 (byte3=0), normal GOP/macOS order
+    uint32_t            nvForceMode_     {0};  // nvfbforce boot arg: >= 2 = real displays + one forced internal head
+    uint32_t            nvExpectedDpys_  {0};  // "connected-displays" from NVRMFB, 0 until it answers
+    uint32_t            nvCandidates_    {0};  // NVRMNVDAFramebuffer instances seen in the last scan
+    uint32_t            nvWaitTicks_     {0};  // scans spent waiting for the internal framebuffer to start
+    uint64_t            nvSelectedIndex_ {0};
+    uint32_t            nvExternalCount_ {0};
+    bool                nvSelectedBuiltIn_ {false};
+    bool                nvSelectedTagged_  {false};  // selected via NVRMFB's PrimeBridgeInternalHead property
+    bool                bootBypass_        {false};  // external monitor connected at boot: bypass PrimeBridge completely
+    bool                bypassLogged_      {false};
+    bool                hotplugMirror_     {false};  // hotplugged external monitor after boot: mirror onto internal panel
+    uint32_t           *scaleRow_          {nullptr};
+    size_t              scaleRowBytes_     {0};
+    uint8_t            *rowDirty_          {nullptr};
+    size_t              rowDirtyCap_       {0};
 
     // Stats & diagnostics
     uint64_t            framesCopied_    {0};

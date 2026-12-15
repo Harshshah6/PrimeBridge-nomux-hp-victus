@@ -10,19 +10,28 @@ and the implementation plan. **Nothing on this page is implemented yet.**
 
 ## Current state
 
-Single-display only:
+Hardware inspection (`nvfb-connectors`) on the HP Victus 15-fb3xxx RTX 4050
+showed `handles=1 heads=4 | 0:0x100(con=0x1,hm=0xf,int=0,type=0x800,conn=0)` —
+the dGPU only exposes a single physical connector (`0x100`, HDMI), while the
+internal panel and USB-C DP Alt Mode are wired to the AMD Radeon 740M iGPU.
+Because NVRM only exposes one connector on this laptop, simultaneous independent
+extended desktop via two dGPU heads is not possible on this hardware.
 
-- With no monitor on the NVIDIA HDMI port, `nvfbforce=1` creates one fake
-  internal head. PrimeBridge redirects that head's framebuffer to the GOP
-  framebuffer on the iGPU. This is the working 144 Hz direct path.
-- With a real monitor on the NVIDIA HDMI port, the fake head is **not** created
-  because the fake-head pass only runs when no real display was found. The
-  monitor works, the internal panel does not.
+Instead, `nvfbforce=2` provides:
 
-`primemirror=1` is not a solution. It copies the staging frame into the original
-NVRMFB VRAM buffer and the GOP as well, which makes the internal and external
-outputs show the same image and disables direct mode. It is a diagnostic mirror,
-not extended desktop.
+- **Booted unplugged (internal panel only):** NVRMFB creates the fake `1920x1080@144`
+  internal head (`PrimeBridgeInternalHead=Yes`) and PrimeBridge enters `direct-kva`
+  (144 Hz direct scanout, 0 µs copy work).
+- **Booted with an external HDMI monitor:** NVRMFB sees the real display on `0x100`,
+  does not tag `PrimeBridgeInternalHead`, and PrimeBridge immediately enters
+  `bypass-external-display` (`PrimeMode = bypass-external-display`), leaving
+  `debug.nvaccel_iop_flip` untouched so NullMoth uses zero-copy GPU flips on the
+  external monitor. (Remove `-nvrmnoflip` from `boot-args` for full speed.)
+- **HDMI hotplugged after booting unplugged:** NVRMFB's `adoptRelightMode()` lets
+  the external monitor negotiate its own preferred/native resolution and refresh
+  rate without forcing `1920x1080@144` onto the monitor, and PrimeBridge switches
+  to `hotplug-mirror` — scaling/mirroring the external framebuffer onto the
+  internal GOP panel (and restoring `direct-kva` if unplugged again).
 
 ## Port routing on the HP Victus 15-fb3xxx
 

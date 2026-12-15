@@ -69,7 +69,7 @@ if [ -d "$PB" ]; then
         printf 'path:    %s\nversion: %s\nid:      %s\nmd5:     %s\n' "$PB" "${PBVER:-?}" "${PBID:-?}" "$PBMD5"
         [ "$PBVER" = "0.4.9" ] && pass "PrimeBridge version 0.4.9" || fail_check "PrimeBridge version ${PBVER:-?}, expected 0.4.9"
         [ "$PBID" = "com.myvo.PrimeBridge" ] && pass "PrimeBridge bundle id" || fail_check "unexpected bundle id ${PBID:-?}"
-        [ "$PBMD5" = "4adf5843c4383554a0a78200a5195d94" ] && pass "matches the verified 0.4.9 binary" || warn_check "md5 differs from the verified 0.4.9 binary (rebuild?)"
+        [ "$PBMD5" = "f1a0643cbc15e1c1121886d1c488dd51" ] && pass "matches the verified 0.4.9 binary" || warn_check "md5 differs from the verified 0.4.9 binary (rebuild?)"
         FP="$(otool -tV "$PBBIN" 2>/dev/null | grep -cE 'cvtsi2sd|divsd' || true)"
         [ "${FP:-0}" -eq 0 ] 2>/dev/null && pass "no floating-point instructions" || fail_check "floating-point instructions in kernel code ($FP)"
     fi
@@ -90,7 +90,7 @@ if [ -d "$NVFB" ]; then
         [ "$NVVER" = "3.4.1" ] && pass "NVRMFB version 3.4.1" || fail_check "NVRMFB version ${NVVER:-?}, expected 3.4.1"
         [ "$NVID" = "com.nullmoth.NVRMFB" ] && pass "NVRMFB bundle id" || fail_check "unexpected bundle id ${NVID:-?}"
         if kext_is_patched "$NVFB"; then pass "nvfbforce marker present"; else fail_check "nvfbforce marker missing (stock kext)"; fi
-        [ "$NVMD5" = "6c0500335c561bb4025852069726a378" ] && pass "matches the verified patched 3.4.1 binary" || warn_check "md5 differs from the verified patched 3.4.1 binary (rebuild?)"
+        [ "$NVMD5" = "45d6d7f72010a95d243d8cc01a74d0fe" ] && pass "matches the verified patched 3.4.1 binary" || warn_check "md5 differs from the verified patched 3.4.1 binary (rebuild?)"
     fi
 else
     fail_check "missing $NVFB"

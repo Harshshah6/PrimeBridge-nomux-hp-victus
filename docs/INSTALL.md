@@ -121,10 +121,10 @@ machine is:
 
 ```
 -v debug=0x100 keepsyms=1 -vi2c-force-polling revpatch=sbvmm \
-nvfb=1 nvaccel=1 nvfbheads=4 -nvkmsnosmooth \
+nvfb=1 nvaccel=1 nvfbheads=2 -nvkmsnosmooth \
 amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0 \
-gfxrst=4 nvrmholdcap=120 nvfbforce=1 nvcursor=0 primehz=144 \
--nvrmnoflip -broadtekp2poff -broadtekbeta
+gfxrst=4 nvrmholdcap=120 nvfbforce=2 nvcursor=0 primehz=144 \
+-broadtekp2poff -broadtekbeta
 ```
 
 The PrimeBridge/NullMoth-relevant subset is:
@@ -133,16 +133,14 @@ The PrimeBridge/NullMoth-relevant subset is:
 |---|---|
 | `nvfb=1` | NullMoth framebuffer |
 | `nvaccel=1` | NullMoth accelerator |
-| `nvfbheads=4` | Room for multiple heads (needed for the future multi-display path) |
-| `nvfbforce=1` | Force one empty HDMI connector so an NVIDIA head exists |
+| `nvfbheads=2` | Room for the internal or external head without over-probing unused heads |
+| `nvfbforce=2` | Forced empty HDMI head at boot, plus clean bypass when booted with HDMI and native-mode hotplug mirroring |
 | `nvcursor=0` | Software cursor; the NVIDIA hardware cursor is not visible on the iGPU panel |
 | `primehz=144` | PrimeBridge staging timer rate; 144 matches the panel |
-| `-nvrmnoflip` | NullMoth no-flip path; the redirect relies on the copy path |
 | `-nvkmsnosmooth` | NullMoth mode-set behavior used by this setup |
 | `-primeoff` | Escape hatch; do not add unless you want PrimeBridge disabled |
 
-`nvfbforce` is only meaningful while the NVIDIA HDMI port is empty in the
-current single-display design. Do not combine `-primeoff` with a normal boot.
+Omit `-nvrmnoflip`: when an external monitor is connected at boot, PrimeBridge enters `bypass-external-display` and leaves `debug.nvaccel_iop_flip=1` intact so NullMoth uses hardware flips. When booting unplugged, PrimeBridge clears `debug.nvaccel_iop_flip=0` dynamically for `direct-kva` / `hotplug-mirror`. Do not combine `-primeoff` with a normal boot.
 
 ## Step 4 — install the patched NVRMFB
 

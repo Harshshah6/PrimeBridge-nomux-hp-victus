@@ -90,9 +90,21 @@ else
 
     has_boot_arg "nvfb=1"      && pass "nvfb=1 (NullMoth framebuffer)"       || fail_check "missing nvfb=1"
     has_boot_arg "nvaccel=1"   && pass "nvaccel=1 (NullMoth accelerator)"    || fail_check "missing nvaccel=1"
-    has_boot_arg "nvfbforce=1" && pass "nvfbforce=1 (fake internal head)"    || fail_check "missing nvfbforce=1"
+    if has_boot_arg "nvfbforce=3"; then
+        pass "nvfbforce=3 (multi-display hotplug-priority forced internal head)"
+    elif has_boot_arg "nvfbforce=2"; then
+        pass "nvfbforce=2 (multi-display forced internal head + real displays)"
+    elif has_boot_arg "nvfbforce=1"; then
+        pass "nvfbforce=1 (single-display fake internal head)"
+    else
+        fail_check "missing nvfbforce=1/2/3"
+    fi
     has_boot_arg "nvcursor=0"  && pass "nvcursor=0 (software cursor)"        || warn_check "missing nvcursor=0; hardware cursor may be invisible"
-    has_boot_arg "nvfbheads=4" && pass "nvfbheads=4 (room for multiple heads)" || info "nvfbheads=4 is recommended for multi-display work"
+    if has_boot_arg "nvfbheads=2" || has_boot_arg "nvfbheads=4"; then
+        pass "nvfbheads is set (room for multiple heads)"
+    else
+        info "nvfbheads=2 is recommended for multi-display + faster startup"
+    fi
 
     if has_boot_arg "-primeoff"; then
         fail_check "-primeoff is present: PrimeBridge is disabled"
@@ -137,7 +149,7 @@ fi
 section "Installed NVRMFB"
 # ---------------------------------------------------------------------------
 INST="/Library/Extensions/NVRMFB.kext"
-EXPECTED_NVRMFB_MD5="6c0500335c561bb4025852069726a378"
+EXPECTED_NVRMFB_MD5="45d6d7f72010a95d243d8cc01a74d0fe"
 if [ -d "$INST" ]; then
     IVER="$(kext_version "$INST")"
     IEXEC="$(kext_binary "$INST" 2>/dev/null || true)"
@@ -183,34 +195,45 @@ else
 
     case "$MODE" in
         direct-kva) pass "direct scanout is active (NVAccel writes the panel buffer)" ;;
+        bypass-external-display) pass "bypass mode: external display connected at boot; NullMoth drives it directly" ;;
+        hotplug-mirror) pass "hotplug mirror mode: external HDMI display mirrored onto the internal panel" ;;
         staging*)   warn_check "staging mode: direct scanout did not engage" ;;
         boot-waiting*|nvfb-found*) fail_check "PrimeBridge is still waiting for NVRMFB/NVAccel" ;;
         *) warn_check "unexpected PrimeMode: $MODE" ;;
     esac
 
-    OFFSETS="$(ioreg_value PrimeBridge NVFBOffsetsVerified)"
-    [ "$OFFSETS" = "Yes" ] && pass "fKva/fPhys offset was found and verified" || fail_check "NVFBOffsetsVerified is ${OFFSETS:-?}"
-
-    KVA_OFF="$(ioreg_value PrimeBridge NVFBKvaOffset)"
-    [ -n "$KVA_OFF" ] && [ "$KVA_OFF" != "0" ] && pass "NVFBKvaOffset=$KVA_OFF" || info "NVFBKvaOffset=${KVA_OFF:-?}"
-
-    for kv in "GOPWidth:fb width" "GOPHeight:fb height" "GOPStride:fb pitch" "NVFBWidth:NVFB width" "NVFBHeight:NVFB height" "NVFBPitch:NVFB pitch"; do
-        key="${kv%%:*}"
-        label="${kv#*:}"
-        val="$(ioreg_value PrimeBridge "$key")"
-        [ -n "$val" ] && printf '%-12s %s\n' "$key" "$val" || warn_check "$key is missing"
-    done
-
-    GW="$(ioreg_value PrimeBridge GOPWidth)"
-    GH="$(ioreg_value PrimeBridge GOPHeight)"
-    GS="$(ioreg_value PrimeBridge GOPStride)"
-    NW="$(ioreg_value PrimeBridge NVFBWidth)"
-    NH="$(ioreg_value PrimeBridge NVFBHeight)"
-    NP="$(ioreg_value PrimeBridge NVFBPitch)"
-    if [ -n "$GW" ] && [ "$GW" = "$NW" ] && [ "$GH" = "$NH" ] && [ "$GS" = "$NP" ]; then
-        pass "NVRMFB geometry matches the GOP framebuffer (${GW}x${GH} pitch ${GS})"
+    if [ "$MODE" = "bypass-external-display" ]; then
+        info "NVFBOffsetsVerified / GOP geometry checks skipped (PrimeBridge bypassed on external display)"
+        for kv in "GOPWidth:fb width" "GOPHeight:fb height" "GOPStride:fb pitch" "NVFBDisplayCount:displays" "NVFBExternalCount:external"; do
+            key="${kv%%:*}"
+            val="$(ioreg_value PrimeBridge "$key")"
+            [ -n "$val" ] && printf '%-18s %s\n' "$key" "$val" || true
+        done
     else
-        fail_check "geometry mismatch: GOP ${GW}x${GH}/${GS} vs NVRMFB ${NW}x${NH}/${NP}; direct mode cannot engage"
+        OFFSETS="$(ioreg_value PrimeBridge NVFBOffsetsVerified)"
+        [ "$OFFSETS" = "Yes" ] && pass "fKva/fPhys offset was found and verified" || fail_check "NVFBOffsetsVerified is ${OFFSETS:-?}"
+
+        KVA_OFF="$(ioreg_value PrimeBridge NVFBKvaOffset)"
+        [ -n "$KVA_OFF" ] && [ "$KVA_OFF" != "0" ] && pass "NVFBKvaOffset=$KVA_OFF" || info "NVFBKvaOffset=${KVA_OFF:-?}"
+
+        for kv in "GOPWidth:fb width" "GOPHeight:fb height" "GOPStride:fb pitch" "NVFBWidth:NVFB width" "NVFBHeight:NVFB height" "NVFBPitch:NVFB pitch" "NVFBDisplayCount:displays" "NVFBSelectedIndex:selected idx" "NVFBExternalCount:external"; do
+            key="${kv%%:*}"
+            label="${kv#*:}"
+            val="$(ioreg_value PrimeBridge "$key")"
+            [ -n "$val" ] && printf '%-18s %s\n' "$key" "$val" || { [ "$key" = "NVFBDisplayCount" ] || [ "$key" = "NVFBSelectedIndex" ] || [ "$key" = "NVFBExternalCount" ] || warn_check "$key is missing"; }
+        done
+
+        GW="$(ioreg_value PrimeBridge GOPWidth)"
+        GH="$(ioreg_value PrimeBridge GOPHeight)"
+        GS="$(ioreg_value PrimeBridge GOPStride)"
+        NW="$(ioreg_value PrimeBridge NVFBWidth)"
+        NH="$(ioreg_value PrimeBridge NVFBHeight)"
+        NP="$(ioreg_value PrimeBridge NVFBPitch)"
+        if [ -n "$GW" ] && [ "$GW" = "$NW" ] && [ "$GH" = "$NH" ] && [ "$GS" = "$NP" ]; then
+            pass "NVRMFB geometry matches the GOP framebuffer (${GW}x${GH} pitch ${GS})"
+        else
+            fail_check "geometry mismatch: GOP ${GW}x${GH}/${GS} vs NVRMFB ${NW}x${NH}/${NP}; direct mode cannot engage"
+        fi
     fi
 
     LAYOUT="$(ioreg_value PrimeBridge RegisterLayout)"
@@ -227,6 +250,10 @@ NVRM_LINE="$(ioreg -rc NVRM -d1 -l 2>/dev/null || true)"
 if [ -n "$NVRM_LINE" ]; then
     NVDISP="$(printf '%s\n' "$NVRM_LINE" | grep -m1 '"nvrm-display"' | sed 's/.*= //' || true)"
     printf 'nvrm-display: %s\n' "${NVDISP:-?}"
+    NVFBD="$(printf '%s\n' "$NVRM_LINE" | grep -m1 '"nvfb-displays"' | sed 's/.*= //' || true)"
+    [ -n "$NVFBD" ] && printf 'nvfb-displays: %s\n' "$NVFBD" || true
+    NVFBC="$(printf '%s\n' "$NVRM_LINE" | grep -m1 '"nvfb-connectors"' | sed 's/.*= //' || true)"
+    [ -n "$NVFBC" ] && printf 'nvfb-connectors: %s\n' "$NVFBC" || true
     case "$NVDISP" in
         *"heads 0x0"*) fail_check "NVRM reports no active display heads" ;;
         *"iop 1"*) pass "NVAccel display pipe (iop) is armed" ;;
@@ -259,15 +286,19 @@ section "Displays"
 SP="$(system_profiler SPDisplaysDataType 2>/dev/null || true)"
 if [ -n "$SP" ]; then
     printf '%s\n' "$SP" | grep -E 'PrimeBridge:|Resolution:|UI Looks like:|Connection Type:|Mirror:|Online:|Main Display:' | sed 's/^[[:space:]]*/  /' | head -30
-    if printf '%s' "$SP" | grep -c 'PrimeBridge:' >/dev/null; then
-        pass "macOS sees the PrimeBridge display"
+    if [ "${MODE:-}" = "bypass-external-display" ]; then
+        pass "external display active (PrimeBridge bypassed)"
     else
-        fail_check "macOS does not list a PrimeBridge display"
-    fi
-    if printf '%s' "$SP" | grep -c 'Connection Type: Internal' >/dev/null; then
-        pass "the PrimeBridge display is marked Internal"
-    else
-        warn_check "the PrimeBridge display is not marked Internal (brightness may be missing)"
+        if printf '%s' "$SP" | grep -c 'PrimeBridge:' >/dev/null; then
+            pass "macOS sees the PrimeBridge display"
+        else
+            fail_check "macOS does not list a PrimeBridge display"
+        fi
+        if printf '%s' "$SP" | grep -c 'Connection Type: Internal' >/dev/null; then
+            pass "the PrimeBridge display is marked Internal"
+        else
+            warn_check "the PrimeBridge display is not marked Internal (brightness may be missing)"
+        fi
     fi
     EXT_COUNT="$(printf '%s\n' "$SP" | grep -c 'Connection Type:' || true)"
     [ "${EXT_COUNT:-0}" -le 1 ] 2>/dev/null && info "no additional external display is currently connected" || info "multiple displays are present"
@@ -281,6 +312,8 @@ section "Brightness"
 if ioreg -rc AppleBacklightDisplay -d1 2>/dev/null | grep -c AppleBacklightDisplay >/dev/null; then
     pass "AppleBacklightDisplay exists (brightness slider should be available)"
     ioreg -rc AppleBacklightDisplay -d1 -l 2>/dev/null | grep -iE 'brightness|value' | head -5 | sed 's/^[[:space:]]*/  /'
+elif [ "${MODE:-}" = "bypass-external-display" ]; then
+    info "AppleBacklightDisplay not expected while PrimeBridge is bypassed on an external monitor"
 else
     warn_check "AppleBacklightDisplay not found; the brightness slider/keys may not work"
 fi
@@ -301,7 +334,13 @@ done
 IOP="$(sysctl -n debug.nvaccel_iop 2>/dev/null || true)"
 FLIP="$(sysctl -n debug.nvaccel_iop_flip 2>/dev/null || true)"
 [ "$IOP" = "1" ] && pass "debug.nvaccel_iop=1" || warn_check "debug.nvaccel_iop=${IOP:-missing} (expected 1)"
-if [ -z "$FLIP" ] || [ "$FLIP" = "0" ]; then
+if [ "${MODE:-}" = "bypass-external-display" ]; then
+    if [ "$FLIP" = "1" ]; then
+        pass "debug.nvaccel_iop_flip=1 (hardware flip path for external display)"
+    else
+        warn_check "debug.nvaccel_iop_flip=${FLIP:-missing} (remove -nvrmnoflip from boot-args for smooth external flips)"
+    fi
+elif [ -z "$FLIP" ] || [ "$FLIP" = "0" ]; then
     pass "debug.nvaccel_iop_flip=0 (copy path)"
 else
     warn_check "debug.nvaccel_iop_flip=$FLIP (expected 0 for the redirect)"

@@ -250,8 +250,8 @@ codesign -dv NVRMFB-3.4.1.kext 2>&1 | head
 ```
 
 The patched 3.4.1 build has 509 undefined symbols, matching stock 3.4.1.
-The signed binary is 442080 bytes, md5 `6c0500335c561bb4025852069726a378`,
-sha256 `546dab39b3a3b570b3403a2c96171a7f669818b529a6f81f357253df331020c3`. A
+The signed binary is 451168 bytes, md5 `45d6d7f72010a95d243d8cc01a74d0fe`,
+sha256 `c144fd5bd6f1ad891ff46b98ef93491e78d6ee8bcb7fe52bfe84bfaa444626ce`. A
 rebuild may differ if the toolchain or source changes; record the new hash in
 [`ARTIFACTS.md`](ARTIFACTS.md).
 

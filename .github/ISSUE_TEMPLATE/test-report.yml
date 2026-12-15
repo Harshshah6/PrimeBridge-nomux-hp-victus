@@ -49,7 +49,7 @@ body:
     attributes:
       label: NVRMFB version and build
       description: Stock or patched? Paste `plutil -extract CFBundleVersion raw -o - /Library/Extensions/NVRMFB.kext/Contents/Info.plist`.
-      placeholder: 3.4.1, patched (md5 6c0500335c561bb4025852069726a378)
+      placeholder: 3.4.1, patched (md5 45d6d7f72010a95d243d8cc01a74d0fe)
     validations:
       required: true
   - type: dropdown

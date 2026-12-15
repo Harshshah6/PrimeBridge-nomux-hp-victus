@@ -288,6 +288,8 @@ bool PrimeBridge::setup(IOService *provider) {
     PE_parse_boot_argn("primetest",   &testMode_,       sizeof(testMode_));
     PE_parse_boot_argn("primemirror", &mirrorExternal_, sizeof(mirrorExternal_));
     PE_parse_boot_argn("primedirect", &directVram_,     sizeof(directVram_));
+    PE_parse_boot_argn("nvfbforce",   &nvForceMode_,    sizeof(nvForceMode_));
+    setProperty("NVFBForceMode", nvForceMode_, 32);
     PE_parse_boot_argn("primefmt",    &pixelFmt_,       sizeof(pixelFmt_));
     if (pixelFmt_ > 4) pixelFmt_ = 4;
     setProperty("PixelFormat", pixelFmt_, 32);
@@ -308,7 +310,7 @@ bool PrimeBridge::setup(IOService *provider) {
     if (holdS > 600) holdS = 600;
     if (testMode_) {
         fb_.drawTestPattern(testMode_ == 3 ? 2 : testMode_, pixelFmt_);
-        holdTicks_ = holdS * 4;  // 250 ms ticks during boot
+        holdTicks_ = holdS * 20;  // 50 ms ticks during boot
         logf("test pattern %u drawn (fmt %u), hold %u s during boot", testMode_, pixelFmt_, holdS);
     }
     setProperty("TestMode", testMode_, 32);
@@ -326,8 +328,8 @@ bool PrimeBridge::setup(IOService *provider) {
                OSMemberFunctionCast(IOTimerEventSource::Action, this, &PrimeBridge::copyTick));
     if (!(lock_ && logLock_ && wl_ && timer_ && wl_->addEventSource(timer_) == kIOReturnSuccess)) return false;
 
-    // Poll every 250 ms during boot until NVRMNVDAFramebuffer + NVAccel are armed
-    timer_->setTimeoutMS(250);
+    // Poll every 50 ms during boot until NVRMNVDAFramebuffer + NVAccel are armed
+    timer_->setTimeoutMS(50);
     return true;
 }
 
@@ -353,45 +355,173 @@ bool PrimeBridge::findNvidiaFramebuffer() {
     if (nvfb_) return true;
     if (!symScanoutInfo_) return false;
 
+    // Enumerate every framebuffer, not just the first one that answers. With nvfbforce >= 2 NVRMFB
+    // starts one for any real external display and one for the forced internal head; redirecting
+    // the external one would overwrite its scanout and leave the panel showing the wrong source.
+    struct NvfbCand {
+        IOService *svc;
+        NVRMVramRequest req;
+        bool builtIn;
+        bool tagged;
+        uint64_t index;
+    } cands[8];
+    unsigned nc = 0;
+    uint32_t expected = 0;
+
     OSDictionary *match = IOService::serviceMatching("NVRMNVDAFramebuffer");
     if (!match) return false;
     OSIterator *iter = IOService::getMatchingServices(match);
     match->release();
     if (!iter) return false;
 
-    bool found = false;
     while (OSObject *obj = iter->getNextObject()) {
         IOService *cand = OSDynamicCast(IOService, obj);
         if (!cand) continue;
 
+        uint64_t index = ~0ull;
+        if (OSNumber *ix = OSDynamicCast(OSNumber, cand->getProperty("IOFBDependentIndex")))
+            index = ix->unsigned64BitValue();
+
+        // NVRMFB publishes how many displays its boot enumeration found on the NVRMDisplay nub.
+        if (IOService *prov = cand->getProvider()) {
+            if (OSNumber *cd = OSDynamicCast(OSNumber, prov->getProperty("connected-displays"))) {
+                const uint32_t v = (uint32_t)cd->unsigned64BitValue();
+                if (v > expected) expected = v;
+            }
+        }
+
         NVRMVramRequest req {};
         req.version = 2;
         IOReturn rc = cand->callPlatformFunction(symScanoutInfo_, false, &req, nullptr, nullptr, nullptr);
-        if (rc == kIOReturnSuccess && req.kva != nullptr &&
-            req.width >= 640 && req.height >= 480 && req.pitch >= req.width * 4) {
-            cand->retain();
-            nvfb_     = cand;
-            nvWidth_  = req.width;
-            nvHeight_ = req.height;
-            nvPitch_  = req.pitch;
-            nvPhys_   = req.phys;
-            nvSize_   = req.actualSize;
+        if (rc != kIOReturnSuccess || req.kva == nullptr ||
+            req.width < 640 || req.height < 480 || req.pitch < req.width * 4) continue;
 
-            setProperty("NVFBFound",  true);
-            setProperty("NVFBWidth",  nvWidth_,  32);
-            setProperty("NVFBHeight", nvHeight_, 32);
-            setProperty("NVFBPitch",  nvPitch_,  32);
-            setProperty("NVFBPhys",   nvPhys_,   64);
-            setProperty("NVFBSize",   nvSize_,   64);
-            setProperty("PrimeMode",  "nvfb-found-waiting-iop");
-            logf("found NVRMNVDAFramebuffer %ux%u pitch %u phys 0x%llx",
-                  nvWidth_, nvHeight_, nvPitch_, nvPhys_);
-            found = true;
-            break;
+        if (nc < sizeof cands / sizeof cands[0]) {
+            cands[nc].svc     = cand;
+            cands[nc].req     = req;
+            cands[nc].builtIn = cand->getProperty("built-in") != nullptr;
+            cands[nc].tagged  = cand->getProperty("PrimeBridgeInternalHead") != nullptr;
+            cands[nc].index   = index;
+            nc++;
         }
     }
     iter->release();
-    return found;
+    if (nc == 0) return false;
+
+    nvCandidates_ = nc;
+    if (expected) nvExpectedDpys_ = expected;
+
+    // The internal head wins even while another framebuffer is still starting: it is the only
+    // one PrimeBridge may redirect. The tag is NVRMFB's own statement that this display is the
+    // forced internal head; 'built-in' covers an NVRMFB build without the tag.
+    int pick = -1;
+    bool viaTag = false;
+    unsigned taggedCount = 0;
+    for (unsigned i = 0; i < nc; i++) {
+        if (!cands[i].tagged) continue;
+        taggedCount++;
+        if (pick < 0 || cands[i].index < cands[pick].index) { pick = (int)i; viaTag = true; }
+    }
+    if (pick < 0) {
+        unsigned builtInCount = 0;
+        for (unsigned i = 0; i < nc; i++) {
+            if (!cands[i].builtIn) continue;
+            builtInCount++;
+            if (pick < 0 || cands[i].index < cands[pick].index) pick = (int)i;
+        }
+        if (builtInCount > 1)
+            logf("nvfb: %u framebuffers carry 'built-in'; choosing the lowest IOFBDependentIndex", builtInCount);
+    }
+    if (taggedCount > 1)
+        logf("nvfb: %u framebuffers are tagged internal; choosing the lowest IOFBDependentIndex", taggedCount);
+
+    // nvfbforce >= 2 promises an internal head next to the real displays. If NVRMFB could not add
+    // one (e.g., external monitor connected at boot on a single-connector GPU), bypass PrimeBridge
+    // completely so the external monitor keeps zero-copy GPU flips and zero overhead.
+    if (pick < 0 && nvForceMode_ >= 2) {
+        if (nvExpectedDpys_ > nc && nvWaitTicks_ < 80) {
+            if ((nvWaitTicks_++ & 15u) == 0)
+                logf("nvfb: waiting for the internal framebuffer (%u candidate(s), NVRMFB reports %u display(s))",
+                     nc, nvExpectedDpys_);
+            return false;
+        }
+        nvWaitTicks_++;
+        bootBypass_ = true;
+        setProperty("NVFBDisplayCount", nc, 32);
+        setProperty("NVFBExternalCount", nc, 32);
+        setProperty("NVFBSelectedBuiltIn", false);
+        setProperty("PrimeMode", "bypass-external-display");
+        if (!bypassLogged_) {
+            bypassLogged_ = true;
+            logf("external monitor connected at boot (%u candidate(s)); bypassing PrimeBridge completely", nc);
+            logFlush();
+        }
+        return false;
+    }
+
+    if (pick < 0) {
+        // Legacy single-display behavior: exact GOP geometry is the strongest evidence that a
+        // framebuffer belongs to the panel, then the lowest index. More than one different-sized
+        // candidate is ambiguous -- redirecting the wrong one is worse than staying idle.
+        int exact = -1;
+        unsigned exactCount = 0;
+        for (unsigned i = 0; i < nc; i++) {
+            if (cands[i].req.width == fb_.width() && cands[i].req.height == fb_.height() &&
+                cands[i].req.pitch == fb_.stride()) {
+                exactCount++;
+                if (exact < 0 || cands[i].index < cands[exact].index) exact = (int)i;
+            }
+        }
+        if (exact >= 0) {
+            pick = exact;
+            if (exactCount > 1)
+                logf("nvfb: %u framebuffers match the GOP geometry; choosing the lowest IOFBDependentIndex", exactCount);
+        } else if (nc == 1) {
+            pick = 0;
+        } else {
+            for (unsigned i = 0; i < nc; i++)
+                logf("nvfb candidate %u: index %llu %ux%u pitch %u built-in %d",
+                     i, cands[i].index, cands[i].req.width, cands[i].req.height, cands[i].req.pitch,
+                     cands[i].builtIn ? 1 : 0);
+            logf("nvfb: %u candidates and none is internal or matches the GOP; not redirecting", nc);
+            setProperty("NVFBDisplayCount", nc, 32);
+            setProperty("NVFBExternalCount", nc, 32);
+            setProperty("NVFBSelectedBuiltIn", false);
+            return false;
+        }
+    }
+
+    IOService *sel = cands[pick].svc;
+    sel->retain();
+    nvfb_     = sel;
+    nvWidth_  = cands[pick].req.width;
+    nvHeight_ = cands[pick].req.height;
+    nvPitch_  = cands[pick].req.pitch;
+    nvPhys_   = cands[pick].req.phys;
+    nvSize_   = cands[pick].req.actualSize;
+
+    nvSelectedIndex_   = cands[pick].index;
+    nvSelectedBuiltIn_ = viaTag || cands[pick].builtIn;
+    nvSelectedTagged_  = viaTag;
+    nvExternalCount_   = nc - 1;
+    nvWaitTicks_       = 0;
+    bootBypass_        = false;
+    bypassLogged_      = false;
+
+    setProperty("NVFBFound",  true);
+    setProperty("NVFBWidth",  nvWidth_,  32);
+    setProperty("NVFBHeight", nvHeight_, 32);
+    setProperty("NVFBPitch",  nvPitch_,  32);
+    setProperty("NVFBPhys",   nvPhys_,   64);
+    setProperty("NVFBSize",   nvSize_,   64);
+    setProperty("NVFBDisplayCount", nc, 32);
+    setProperty("NVFBSelectedIndex", nvSelectedIndex_, 64);
+    setProperty("NVFBSelectedBuiltIn", nvSelectedBuiltIn_);
+    setProperty("NVFBExternalCount", nvExternalCount_, 32);
+    setProperty("PrimeMode",  "nvfb-found-waiting-iop");
+    logf("selected NVRMNVDAFramebuffer index %llu %ux%u pitch %u (built-in %d, tagged %d, %u candidate(s))",
+         nvSelectedIndex_, nvWidth_, nvHeight_, nvPitch_, nvSelectedBuiltIn_ ? 1 : 0, viaTag ? 1 : 0, nc);
+    return true;
 }
 
 bool PrimeBridge::attachNvidiaScanout() {
@@ -443,16 +573,29 @@ bool PrimeBridge::attachNvidiaScanout() {
             shadow_  = static_cast<uint8_t *>(IOMallocAligned(stagingSize_, PAGE_SIZE));
         }
         if (staging_) {
+            if (hotplugMirror_) {
+                // Ensure panel GOP mapping is write-combined even if iGPU probe hasn't run yet.
+                if (!probed_) fb_.mapWriteCombined(fb_.physAddr());
+                if (!scaleRow_ && fb_.width()) {
+                    scaleRowBytes_ = (size_t)fb_.width() * 4;
+                    scaleRow_ = static_cast<uint32_t *>(IOMalloc(scaleRowBytes_));
+                }
+                if (nvHeight_ > rowDirtyCap_) {
+                    if (rowDirty_) { IOFree(rowDirty_, rowDirtyCap_); rowDirty_ = nullptr; }
+                    rowDirtyCap_ = nvHeight_;
+                    rowDirty_ = static_cast<uint8_t *>(IOMalloc(rowDirtyCap_));
+                }
+            }
             memcpy(staging_, origNvKva_, need);
             if (shadow_) memset(shadow_, 0, need);
-            // Redirect NVRMNVDAFramebuffer's fKva (0x2d8) to cached system RAM staging_, so
+            // Redirect NVRMNVDAFramebuffer's fKva to cached system RAM staging_, so
             // NVAccel's performTransaction deposits frames into cached RAM instead of VRAM.
             __asm__ volatile("sfence" ::: "memory");
             *reinterpret_cast<void * volatile *>(reinterpret_cast<uint8_t *>(nvfb_) + nvfbKvaOff_) = staging_;
             __asm__ volatile("sfence" ::: "memory");
-            setProperty("PrimeMode", "staging-redirect-ce-8bit");
-            logf("redirected NVRMNVDAFramebuffer scanout kva to cached staging (%llu bytes)",
-                  (unsigned long long)stagingSize_);
+            setProperty("PrimeMode", hotplugMirror_ ? "hotplug-mirror" : "staging-redirect-ce-8bit");
+            logf("redirected NVRMNVDAFramebuffer scanout kva to cached staging (%llu bytes%s)",
+                  (unsigned long long)stagingSize_, hotplugMirror_ ? ", hotplug mirror" : "");
         } else {
             setProperty("PrimeMode", "direct-vram-alloc-failed");
         }
@@ -764,18 +907,70 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
     // Flush the log on a cadence independent of the frame-copy statTick_, so the
     // boot-waiting and iop-arming phases (which may last tens of seconds) are
     // persisted too, not just the post-redirect steady state.
-    if ((++logTick_ & 15u) == 0) logFlush();
+    if ((++logTick_ & 63u) == 0) logFlush();
 
     if (!nvfb_) {
         findNvidiaFramebuffer();
         if (!nvfb_) {
+            if (bootBypass_) {
+                if (t) t->cancelTimeout();
+                logShutdown();
+                logEnabled_ = false;
+                if (mmio_) { mmio_->release(); mmio_ = nullptr; regs_ = nullptr; otgFrameReg_ = 0; }
+                fb_.detach();
+                if (symScanoutInfo_) { symScanoutInfo_->release(); symScanoutInfo_ = nullptr; }
+                return;
+            }
             if (testMode_ && holdTicks_ > 0) {
                 holdTicks_--;
                 fb_.drawTestPattern(testMode_ == 3 ? 2 : testMode_, pixelFmt_);
             }
-            t->setTimeoutMS(250);
+            t->setTimeoutMS(nvWaitTicks_ > 0 ? 250 : 50);
             return;
         }
+    }
+
+    // The forced internal head lives on a real connector. If an external monitor is hotplugged
+    // onto that port after boot, NVRMFB clears the tag and adopts the external monitor's EDID/mode.
+    // Restore origNvKva_, stay attached, and mirror the external framebuffer onto the internal panel.
+    if (nvSelectedTagged_ && !nvfb_->getProperty("PrimeBridgeInternalHead")) {
+        logf("selected internal head replaced by external monitor; switching to mirror mode at external display resolution");
+        if (origNvKva_ && offsetsVerified_) {
+            __asm__ volatile("sfence" ::: "memory");
+            *reinterpret_cast<void * volatile *>(reinterpret_cast<uint8_t *>(nvfb_) + nvfbKvaOff_) = origNvKva_;
+            __asm__ volatile("sfence" ::: "memory");
+        }
+        redirected_ = false;
+        directKva_ = false;
+        nvSelectedTagged_ = false;
+        nvSelectedBuiltIn_ = false;
+        hotplugMirror_ = true;
+        setProperty("NVFBInternalLost", true);
+        setProperty("NVFBSelectedBuiltIn", false);
+        setProperty("PrimeMode", "hotplug-mirror");
+        t->setTimeoutMS(50);
+        return;
+    }
+
+    // If the hotplugged external monitor is later unplugged, NVRMFB re-forces the internal head
+    // and restores PrimeBridgeInternalHead; switch back out of mirror mode into direct-kva.
+    if (hotplugMirror_ && nvfb_->getProperty("PrimeBridgeInternalHead")) {
+        logf("internal head restored (external monitor unplugged); returning to direct mode");
+        if (origNvKva_ && offsetsVerified_) {
+            __asm__ volatile("sfence" ::: "memory");
+            *reinterpret_cast<void * volatile *>(reinterpret_cast<uint8_t *>(nvfb_) + nvfbKvaOff_) = origNvKva_;
+            __asm__ volatile("sfence" ::: "memory");
+        }
+        redirected_ = false;
+        directKva_ = false;
+        hotplugMirror_ = false;
+        nvSelectedTagged_ = true;
+        nvSelectedBuiltIn_ = true;
+        setProperty("NVFBInternalLost", false);
+        setProperty("NVFBSelectedBuiltIn", true);
+        setProperty("PrimeMode", "nvfb-found-waiting-iop");
+        t->setTimeoutMS(50);
+        return;
     }
 
     if (!redirected_) {
@@ -789,7 +984,7 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
                 holdTicks_--;
                 fb_.drawTestPattern(testMode_ == 3 ? 2 : testMode_, pixelFmt_);
             }
-            t->setTimeoutMS(200);
+            t->setTimeoutMS(50);
             return;
         }
 
@@ -805,7 +1000,7 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
         }
 
         if (!attachNvidiaScanout()) {
-            t->setTimeoutMS(200);
+            t->setTimeoutMS(50);
             return;
         }
     }
@@ -816,9 +1011,9 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
         return;
     }
 
-    // Re-verify the scanout geometry ~1/s to detect a mode change, which would
+    // Re-verify the scanout geometry ~4-8/s to detect a mode change, which would
     // otherwise make the copy walk stale dimensions (and overflow if it grew).
-    if ((statTick_ & 63u) == 0 && redirected_) {
+    if ((statTick_ & 15u) == 0 && redirected_) {
         NVRMVramRequest req {};
         req.version = 2;
         if (nvfb_->callPlatformFunction(symScanoutInfo_, false, &req, nullptr, nullptr, nullptr) == kIOReturnSuccess) {
@@ -827,18 +1022,16 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
                             req.kva != ours)) {
                 logf("scanout geometry changed (or kva no longer staging): %ux%u p%u -> %ux%u p%u; restoring orig kva and re-attaching",
                      nvWidth_, nvHeight_, nvPitch_, req.width, req.height, req.pitch);
-                // Restore NVRMNVDAFramebuffer's fKva back to the original VRAM
-                // pointer BEFORE declaring the redirect dead, otherwise the next
-                // attachNvidiaScanout() verification sees the stale staging_ and
-                // can never re-match (self-deadlock: frozen frame + reset loop).
-                if (nvfb_ && origNvKva_ && offsetsVerified_) {
+                // Only restore origNvKva_ if fKva still points at our buffer; if NVRMFB already
+                // reallocated fKva to a new VRAM buffer, leave the new pointer intact.
+                if (req.kva == ours && nvfb_ && origNvKva_ && offsetsVerified_) {
                     __asm__ volatile("sfence" ::: "memory");
                     *reinterpret_cast<void * volatile *>(reinterpret_cast<uint8_t *>(nvfb_) + nvfbKvaOff_) = origNvKva_;
                     __asm__ volatile("sfence" ::: "memory");
                 }
                 redirected_ = false;
                 directKva_ = false;
-                t->setTimeoutMS(200);
+                t->setTimeoutMS(50);
                 return;   // re-attach on a later tick via the !redirected_ path
             }
         }
@@ -847,6 +1040,7 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
     const uint32_t w = nvWidth_  < fb_.width()  ? nvWidth_  : fb_.width();
     const uint32_t h = nvHeight_ < fb_.height() ? nvHeight_ : fb_.height();
     const size_t   rowBytes = (size_t)w * 4;
+    const bool     doMirror = (mirrorExternal_ != 0) || hotplugMirror_;
 
     bool anyRowChanged = false;
 
@@ -856,19 +1050,52 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
     // acceptable vs. the uncached-VRAM alternative.
     const uint64_t workStart = mach_absolute_time();
     if (!directKva_) {   // direct: NVAccel already wrote the frame into the GOP
-        uint8_t *mirrorDst = (staging_ && mirrorExternal_) ? origNvKva_ : nullptr;
-        for (uint32_t y = 0; y < h; y++) {
-            const uint32_t *srcRow = reinterpret_cast<const uint32_t *>(srcBuf + (uint64_t)y * nvPitch_);
-            uint32_t       *shdRow = shadow_ ? reinterpret_cast<uint32_t *>(shadow_ + (uint64_t)y * nvPitch_) : nullptr;
+        uint8_t *mirrorDst = (staging_ && doMirror) ? origNvKva_ : nullptr;
+        if (hotplugMirror_ && (nvWidth_ != fb_.width() || nvHeight_ != fb_.height())) {
+            const size_t srcRowBytes = (size_t)nvWidth_ * 4;
+            for (uint32_t y = 0; y < nvHeight_; y++) {
+                const uint32_t *srcRow = reinterpret_cast<const uint32_t *>(srcBuf + (uint64_t)y * nvPitch_);
+                uint32_t       *shdRow = shadow_ ? reinterpret_cast<uint32_t *>(shadow_ + (uint64_t)y * nvPitch_) : nullptr;
+                const bool changed = firstFrame_ || !shdRow || memcmp(srcRow, shdRow, srcRowBytes) != 0;
+                if (rowDirty_ && y < rowDirtyCap_) rowDirty_[y] = changed ? 1 : 0;
+                if (changed) {
+                    if (shdRow) memcpy(shdRow, srcRow, srcRowBytes);
+                    if (mirrorDst) memcpy(mirrorDst + (uint64_t)y * nvPitch_, srcRow, srcRowBytes);
+                    anyRowChanged = true;
+                }
+            }
+            if (anyRowChanged || firstFrame_) {
+                const uint32_t fw = fb_.width(), fh = fb_.height();
+                for (uint32_t py = 0; py < fh; py++) {
+                    const uint32_t sy = (uint32_t)(((uint64_t)py * nvHeight_) / fh);
+                    if (!firstFrame_ && rowDirty_ && sy < rowDirtyCap_ && !rowDirty_[sy]) continue;
+                    const uint32_t *srcRow = reinterpret_cast<const uint32_t *>(srcBuf + (uint64_t)sy * nvPitch_);
+                    const uint32_t *outRow = srcRow;
+                    if (nvWidth_ != fw && scaleRow_) {
+                        for (uint32_t px = 0; px < fw; px++)
+                            scaleRow_[px] = srcRow[(uint32_t)(((uint64_t)px * nvWidth_) / fw)];
+                        outRow = scaleRow_;
+                    }
+                    const uint64_t b = mach_absolute_time();
+                    fb_.blitRow(py, outRow, fw, pixelFmt_);
+                    statBlit_ += mach_absolute_time() - b;
+                    statRows_++;
+                }
+            }
+        } else {
+            for (uint32_t y = 0; y < h; y++) {
+                const uint32_t *srcRow = reinterpret_cast<const uint32_t *>(srcBuf + (uint64_t)y * nvPitch_);
+                uint32_t       *shdRow = shadow_ ? reinterpret_cast<uint32_t *>(shadow_ + (uint64_t)y * nvPitch_) : nullptr;
 
-            if (firstFrame_ || !shdRow || memcmp(srcRow, shdRow, rowBytes) != 0) {
-                if (shdRow) memcpy(shdRow, srcRow, rowBytes);
-                if (mirrorDst) memcpy(mirrorDst + (uint64_t)y * nvPitch_, srcRow, rowBytes);
-                const uint64_t b = mach_absolute_time();
-                fb_.blitRow(y, srcRow, w, pixelFmt_);
-                statBlit_ += mach_absolute_time() - b;
-                statRows_++;
-                anyRowChanged = true;
+                if (firstFrame_ || !shdRow || memcmp(srcRow, shdRow, rowBytes) != 0) {
+                    if (shdRow) memcpy(shdRow, srcRow, rowBytes);
+                    if (mirrorDst) memcpy(mirrorDst + (uint64_t)y * nvPitch_, srcRow, rowBytes);
+                    const uint64_t b = mach_absolute_time();
+                    fb_.blitRow(y, srcRow, w, pixelFmt_);
+                    statBlit_ += mach_absolute_time() - b;
+                    statRows_++;
+                    anyRowChanged = true;
+                }
             }
         }
         if (anyRowChanged) {
@@ -898,8 +1125,9 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
     // Probe the iGPU as soon as the screen has been still, then switch to direct the moment the
     // write benchmark says it is fast. Both used to wait for the 720-tick statistics window, which
     // held the direct-mode switch back by seconds after the redirect attached.
-    if (!probed_ && !anyRowChanged && (++probeTick_ & 15u) == 0u) probeIgpu();
-    if (fastWrites_ && !directKva_ && redirected_ && staging_ && offsetsVerified_ && pixelFmt_ == 1 && !mirrorExternal_ &&
+    if (!probed_ && !anyRowChanged && (++probeTick_ & 3u) == 0u) probeIgpu();
+    if (fastWrites_ && !directKva_ && redirected_ && staging_ && offsetsVerified_ && pixelFmt_ == 1 &&
+        !mirrorExternal_ && !hotplugMirror_ &&
         nvWidth_ == fb_.width() && nvHeight_ == fb_.height() && nvPitch_ == fb_.stride()) {
         __asm__ volatile("sfence" ::: "memory");
         *reinterpret_cast<void * volatile *>(reinterpret_cast<uint8_t *>(nvfb_) + nvfbKvaOff_) = fb_.base();
@@ -907,6 +1135,7 @@ void PrimeBridge::tickNullMoth(IOTimerEventSource *t) {
         directKva_ = true;
         setProperty("PrimeMode", "direct-kva");
         logf("NVAccel now writes its frames straight into the panel's buffer (no staging copy, no diff)");
+        logFlush();
     }
 
     // Update IORegistry diagnostics + flush the log file + log effective rate ~5 s.
@@ -994,6 +1223,8 @@ void PrimeBridge::cleanup() {
     if (staging_) { IOFreeAligned(staging_, stagingSize_); staging_ = nullptr; }
     if (shadow_)  { IOFreeAligned(shadow_, stagingSize_);  shadow_  = nullptr; }
     stagingSize_ = 0;
+    if (scaleRow_) { IOFree(scaleRow_, scaleRowBytes_); scaleRow_ = nullptr; scaleRowBytes_ = 0; }
+    if (rowDirty_) { IOFree(rowDirty_, rowDirtyCap_);   rowDirty_ = nullptr; rowDirtyCap_   = 0; }
 
     if (nvfb_) { nvfb_->release(); nvfb_ = nullptr; }
     if (symScanoutInfo_) { symScanoutInfo_->release(); symScanoutInfo_ = nullptr; }

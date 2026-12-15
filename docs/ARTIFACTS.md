@@ -7,9 +7,9 @@ interchangeable. This page is the authoritative index.
 
 | File | Version | Binary md5 | Patched (`nvfbforce`) | Use |
 |---|---|---|---|---|
-| `NVRMFB-3.4.1.kext` | 3.4.1 | `6c0500335c561bb4025852069726a378` | yes | **Current patched build.** Default source for `scripts/install-nvrmfb.sh`. |
+| `NVRMFB-3.4.1.kext` | 3.4.1 | `45d6d7f72010a95d243d8cc01a74d0fe` | yes | **Current patched build.** Default source for `scripts/install-nvrmfb.sh`. |
 | `backups/nvrmfb/NVRMFB-3.4.1-stock.kext` | 3.4.1 stock | `17905093ff181fadc0717bc761f0386d` | no | **Correct stock 3.4.1 rollback.** Backed up from NullMoth 3.4.1 `/Library/Extensions/NVRMFB.kext`. |
-| `PrimeBridge-source/build/PrimeBridge.kext` | 0.4.9 | `4adf5843c4383554a0a78200a5195d94` | n/a | Built driver, copied into `EFI/OC/Kexts/`. |
+| `PrimeBridge-source/build/PrimeBridge.kext` | 0.4.9 | `f1a0643cbc15e1c1121886d1c488dd51` | n/a | Built driver, copied into `EFI/OC/Kexts/`. |
 | `NVRMFB-3.1.kext` | 3.1 | `68f020750536144fb8b79c11300927e5` | yes | Historical patched 3.1 build. Not for NullMoth 3.4.1. |
 | Release `NVRMFB-orig.kext` (0.4.9) | 3.1 stock | `a0bb2bdc417ecce51284446f86123d92` | no | Historical stock 3.1 rollback. Not for NullMoth 3.4.1. |
 | `NVRMFB-3.0.kext` | 3.0 | `d4d91ab6b1c62b66902d4d8895e942c5` | yes | Historical patched 3.0 build. Not for NullMoth 3.4.1. |
@@ -72,8 +72,8 @@ The zip is created under `release/` and is gitignored. The historical
 ## Historical artifact hashes
 
 An early unsigned NVRMFB 3.1 build was 415160 bytes, md5
-`4daf8200b60211f47588afcfb82adf16`. The unsigned NVRMFB 3.4.1 build was 420504
-bytes, md5 `25d660d49850fb738493094227126199`. Ad-hoc signing changes the size
+`4daf8200b60211f47588afcfb82adf16`. The unsigned NVRMFB 3.4.1 build was 429312
+bytes, md5 `348da065b2760b4f8aff0b524167dcbe`. Ad-hoc signing changes the size
 and hash; only the signed packaged values in the first table are authoritative.
 
 ## Rules

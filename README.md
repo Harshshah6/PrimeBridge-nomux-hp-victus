@@ -66,7 +66,7 @@ Read [`docs/INSTALL.md`](docs/INSTALL.md) for the full walkthrough. The short ve
 3. Disable every `Fix PAT` kernel patch.
 4. Add the required boot-args (your existing args stay):
    ```
-   nvfb=1 nvaccel=1 nvfbheads=4 -nvrmnoflip nvfbforce=1 nvcursor=0 primehz=144
+   nvfb=1 nvaccel=1 nvfbheads=2 nvfbforce=2 nvcursor=0 primehz=144
    ```
 5. Install the patched NVRMFB:
    ```bash

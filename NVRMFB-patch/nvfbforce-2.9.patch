@@ -1,8 +1,27 @@
 diff --git a/kexts/NVRMFB/fb/nvrm-fb.cpp b/kexts/NVRMFB/fb/nvrm-fb.cpp
-index e900e42..f8fbc87 100644
+index 6b831e1..95dee93 100644
 --- a/kexts/NVRMFB/fb/nvrm-fb.cpp
 +++ b/kexts/NVRMFB/fb/nvrm-fb.cpp
-@@ -837,6 +837,46 @@ static NvU32 nvrmQueryHdaConnectorType(struct NvKmsKapiFunctionsTable *kms, stru
+@@ -717,6 +717,9 @@ class NVRMNVDAFramebuffer : public IOFramebuffer {
+     // it as soon as the handler arrives (see connectNotifyFire).
+     volatile SInt32 fConnectOwed = 0;
+     bool fEdidSwapped = false;
++    uint64_t fDropSeenAbs = 0;
++    bool fDropPending = false;
++    bool adoptRelightMode();
+     void adoptSwappedDisplay();
+     void takeEdid(const NvU8 *src, NvU32 size);
+     void clearDisplayAudioProperties();
+@@ -936,7 +939,7 @@ public:
+ OSDefineMetaClassAndStructors(NVRMNVDAFramebuffer, IOFramebuffer)
+ struct nvrm_dpy_rec {
+     NvKmsKapiDisplay handle; NvKmsKapiConnector connector; NvU32 headMask; NvBool internal;
+-    NvU32 hdaConnectorType; NvBool mst, connected, vrr; NvU32 edidSize; NvU8 edid[NVKMS_KAPI_EDID_BUFFER_SIZE];
++    NvU32 hdaConnectorType; NvBool mst, connected, vrr, forced; NvU32 edidSize; NvU8 edid[NVKMS_KAPI_EDID_BUFFER_SIZE];
+ };
+ static NvU32 nvrmHdaConnectorType(const struct NvKmsKapiConnectorInfo *info)
+ {
+@@ -953,6 +956,64 @@ static NvU32 nvrmQueryHdaConnectorType(struct NvKmsKapiFunctionsTable *kms, stru
      return kms->getConnectorInfo(device, connector, &info) ? nvrmHdaConnectorType(&info) : 0;
  }
  static struct NvKmsKapiDevice *gDev;
@@ -11,6 +30,9 @@ index e900e42..f8fbc87 100644
 +// exists, WindowServer composites on the NVIDIA GPU and PrimeBridge copies frames to the iGPU panel.
 +// A real monitor always wins: the forced EDID is only substituted when the port is actually empty.
 +static NvKmsKapiDisplay gForcedDpy = 0;
++static uint64_t gRealSeenAbs = 0;
++static bool gWasReal = false;
++static bool gForceDeferred = false;
 +static const NvU8 kForcedEdid[256] = {   // "PrimeBridge", 1920x1080@144 (CVT-RB 320 MHz) + CTA-861 extension
 +    0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x3a, 0xac, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
 +    0x14, 0x20, 0x01, 0x04, 0xa5, 0x22, 0x13, 0x78, 0x0e, 0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26,
@@ -40,7 +62,22 @@ index e900e42..f8fbc87 100644
 +            p->handle = dd->handle;
 +            const NvBool realConnected = gKms->getDynamicDisplayInfo(gDev, p) && p->connected;
 +            IOFree(p, sizeof *p);
-+            if (realConnected) return;
++            if (realConnected) {
++                gRealSeenAbs = mach_absolute_time();
++                gWasReal = true;
++                gForceDeferred = false;
++                return;
++            }
++            if (gWasReal) {
++                uint64_t ns = 0;
++                absolutetime_to_nanoseconds(mach_absolute_time() - gRealSeenAbs, &ns);
++                if (ns < 5000000000ULL) {
++                    gForceDeferred = true;
++                    return;
++                }
++                gWasReal = false;
++                gForceDeferred = false;
++            }
 +        }
 +    }
 +    dd->forceConnected = NV_TRUE; dd->overrideEdid = NV_TRUE;
@@ -49,39 +86,233 @@ index e900e42..f8fbc87 100644
  static struct nvrm_dpy_rec gDpy[NVKMS_KAPI_MAX_CONNECTORS * 2];
  static int gNDpy = -1;
  // How many displays the boot enumeration found. A framebuffer whose display index is >= this exists because a display
-@@ -1173,8 +1213,18 @@ bool NVRMNVDAFramebuffer::kapiInit()
+@@ -963,6 +1024,27 @@ static int gBootHead = -2;
+ static NvKmsKapiDisplay gBootDpy = 0;
+ static struct NvKmsKapiDisplayMode gBootMode;
+ static NvU32 gHeadsTaken;
++static uint32_t gForceMode = 0;   // nvfbforce: 0 none, 1 only when nothing is real, 2 real displays + one forced internal, 3 prefer non-HDMI for forced head
++static char gConnSummary[1024] = "";
++// The display table is the only way to see what NVKMS offered this boot without the kernel log: publish it on the
++// NVRM/NVRMDisplay registry nodes, where ioreg can read it as an ordinary user.
++static void nvrmPublishDisplayTable(IOService *nub)
++{
++    if (!nub) return;
++    char buf[1024];
++    int o = snprintf(buf, sizeof buf, "count=%d force=%u", gNDpy, gForceMode);
++    for (int k = 0; k < gNDpy && o > 0 && (size_t)o < sizeof buf; k++) {
++        o += snprintf(buf + o, sizeof buf - (size_t)o,
++                      " | %d handle=0x%x connector=0x%x headMask=0x%x internal=%u forced=%u connected=%u edid=%u",
++                      k, (unsigned)gDpy[k].handle, (unsigned)gDpy[k].connector, (unsigned)gDpy[k].headMask,
++                      gDpy[k].internal ? 1u : 0u, gDpy[k].forced ? 1u : 0u, gDpy[k].connected ? 1u : 0u,
++                      (unsigned)gDpy[k].edidSize);
++    }
++    nub->setProperty("nvfb-displays", buf);
++    if (gConnSummary[0]) nub->setProperty("nvfb-connectors", gConnSummary);
++    nub->setProperty("nvfb-display-count", (unsigned long long)(gNDpy > 0 ? gNDpy : 0), 32);
++    nub->setProperty("nvfb-force-mode", (unsigned long long)gForceMode, 32);
++}
+ static unsigned gBootRetry = kNvrmBootRetries;   // boot-time "nothing connected" retries done; kNvrmBootRetries = none left
+ static NvU32 gNumHeads;
+ // Flip-cache allocation epoch. The cache is keyed by the NvKmsKapiMemory pointer, and a buffer allocated after a free can
+@@ -1307,14 +1389,33 @@ bool NVRMNVDAFramebuffer::kapiInit()
          struct NvKmsKapiDynamicDisplayParams *dd = (struct NvKmsKapiDynamicDisplayParams *)IOMalloc(sizeof *dd);
          if (!dd) return false;
          gNDpy = 0;
--        for (NvU32 i = 0; i < n; i++) {
--            nvu_zero(dd, sizeof *dd); dd->handle = handles[i];
 +        gKms = fKms;
 +        uint32_t force = 0;
 +        PE_parse_boot_argn("nvfbforce", &force, sizeof force);
-+        for (int pass = 0; pass < (force ? 2 : 1) && gNDpy == 0; pass++)
-+        for (NvU32 i = 0; i < n && !(pass && gNDpy); i++) {
-+            if (pass) {
-+                struct NvKmsKapiStaticDisplayInfo hs = {};
-+                if (!fKms->getStaticDisplayInfo(fDev, handles[i], &hs) ||
-+                    nvrmQueryHdaConnectorType(fKms, fDev, hs.connectorHandle) != 0x800) continue;
-+                gForcedDpy = handles[i];
-+            }
++        gForceMode = force;
++
++        // Pass 0: every display that is really connected. This pass never forces anything, so a real monitor always
++        // keeps its own EDID and its own framebuffer. Also record all handles in gConnSummary for ioreg diagnostics.
++        int co = snprintf(gConnSummary, sizeof gConnSummary, "handles=%u heads=%u", (unsigned)n, (unsigned)fNumHeads);
+         for (NvU32 i = 0; i < n; i++) {
+-            nvu_zero(dd, sizeof *dd); dd->handle = handles[i];
 +            nvu_zero(dd, sizeof *dd); dd->handle = handles[i]; nvrmForce(dd);
              if (!nvrmDynamicDisplayInfo(fKms, fDev, dd)) {
                  FBLOG("dpy %u/%u 0x%x: getDynamicDisplayInfo FAILED", i, n, handles[i]);
                  continue;
-@@ -1189,7 +1239,9 @@ bool NVRMNVDAFramebuffer::kapiInit()
-             if (gNDpy >= (int)(sizeof gDpy / sizeof gDpy[0])) { FBLOG("dpy table full at %d", gNDpy); break; }
+             }
+             struct NvKmsKapiStaticDisplayInfo si = {};
+-            NvBool gs = dd->connected ? fKms->getStaticDisplayInfo(fDev, handles[i], &si) : NV_FALSE;
++            NvBool gs = fKms->getStaticDisplayInfo(fDev, handles[i], &si);
++            const NvU32 ctype = gs ? (si.internal ? 0u : nvrmQueryHdaConnectorType(fKms, fDev, si.connectorHandle)) : 0u;
++            if (co > 0 && (size_t)co < sizeof gConnSummary) {
++                co += snprintf(gConnSummary + co, sizeof gConnSummary - (size_t)co,
++                               " | %u:0x%x(con=0x%x,hm=0x%x,int=%u,type=0x%x,conn=%u)",
++                               (unsigned)i, (unsigned)handles[i],
++                               gs ? (unsigned)si.connectorHandle : 0u,
++                               gs ? (unsigned)si.headMask : 0u,
++                               gs ? (unsigned)si.internal : 0u,
++                               (unsigned)ctype,
++                               dd->connected ? 1u : 0u);
++            }
+             FBLOG("dpy %u/%u 0x%x: connected %u edid %u B connector 0x%x headMask 0x%x internal %u%s",
+                   i, n, handles[i], dd->connected, dd->edid.bufferSize,
+                   gs ? (unsigned)si.connectorHandle : 0u, gs ? (unsigned)si.headMask : 0u, gs ? (unsigned)si.internal : 0u,
+@@ -1324,14 +1425,83 @@ bool NVRMNVDAFramebuffer::kapiInit()
              struct nvrm_dpy_rec *r = &gDpy[gNDpy++];
              r->connected = dd->connected ? NV_TRUE : NV_FALSE; r->mst = si.isDpMST; r->vrr = dd->vrrSupported;
--            r->handle = handles[i]; r->connector = si.connectorHandle; r->headMask = si.headMask; r->internal = si.internal;
-+            r->handle = handles[i]; r->connector = si.connectorHandle; r->headMask = si.headMask; r->internal = si.internal ||
-+                (dd->edid.bufferSize == sizeof kForcedEdid &&
-+                 memcmp(dd->edid.buffer, kForcedEdid, sizeof kForcedEdid) == 0);
+             r->handle = handles[i]; r->connector = si.connectorHandle; r->headMask = si.headMask; r->internal = si.internal;
++            r->forced = NV_FALSE;
              r->hdaConnectorType = si.internal ? 0 : nvrmQueryHdaConnectorType(fKms, fDev, si.connectorHandle);
              r->edidSize = dd->edid.bufferSize > sizeof r->edid ? (NvU32)sizeof r->edid : dd->edid.bufferSize;
              nvu_copy(r->edid, dd->edid.buffer, r->edidSize);
-@@ -1860,7 +1912,7 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+         }
++
++        // Pass 1: nvfbforce=1 adds a fake head only when the card found nothing at all (the single-display path).
++        // nvfbforce=2 adds one next to the real displays, but never when NVKMS already reports an internal display.
++        bool haveInternal = false;
++        for (int k = 0; k < gNDpy; k++) if (gDpy[k].internal && gDpy[k].connected) haveInternal = true;
++        const bool wantForced = force && ((force >= 2 && !haveInternal) || gNDpy == 0);
++        if (wantForced) {
++            // Heads the real displays can already claim, in the same order the framebuffers start.
++            NvU32 taken = 0;
++            for (int k = 0; k < gNDpy; k++) {
++                const NvU32 avail = gDpy[k].headMask & ~taken;
++                for (NvU32 h = 0; h < 32; h++) if (avail & (1u << h)) { taken |= 1u << h; break; }
++            }
++            NvKmsKapiDisplay chosen = 0; NvU32 chosenRank = 99, chosenMask = 0;
++            for (NvU32 i = 0; i < n; i++) {
++                bool known = false;
++                for (int k = 0; k < gNDpy; k++) if (gDpy[k].handle == handles[i]) { known = true; break; }
++                if (known) continue;
++                struct NvKmsKapiStaticDisplayInfo hs = {};
++                if (!fKms->getStaticDisplayInfo(fDev, handles[i], &hs)) continue;
++                if (!hs.headMask || (hs.headMask & ~taken) == 0) continue;
++                // Probe without forcing first: an unlisted real monitor keeps its real EDID.
++                nvu_zero(dd, sizeof *dd); dd->handle = handles[i];
++                if (!nvrmDynamicDisplayInfo(fKms, fDev, dd) || dd->connected) continue;
++                const NvU32 type = nvrmQueryHdaConnectorType(fKms, fDev, hs.connectorHandle);
++                // nvfbforce=2: prefer unused internal, then HDMI (works without a sink), then DP/other.
++                // nvfbforce=3: prefer unused internal, then DP/other non-HDMI, leaving HDMI free for hotplug.
++                const NvU32 rank = (force >= 3)
++                    ? (hs.internal ? 0u : (type == 0x400 ? 1u : (type != 0x800 ? 2u : 3u)))
++                    : (hs.internal ? 0u : (type == 0x800 ? 1u : (type == 0x400 ? 2u : 3u)));
++                if (rank < chosenRank) { chosen = handles[i]; chosenRank = rank; chosenMask = hs.headMask; }
++            }
++            if (!chosen) {
++                FBLOG("nvfbforce=%u: no free connector can take a forced internal head (real displays %d, handles %u, heads %u)",
++                      force, gNDpy, n, fNumHeads);
++            } else if ((chosenMask & ~taken) == 0) {
++                FBLOG("nvfbforce=%u: forced connector 0x%x has no head left (mask 0x%x taken 0x%x)",
++                      force, (unsigned)chosen, (unsigned)chosenMask, (unsigned)taken);
++            } else {
++                gForcedDpy = chosen;
++                nvu_zero(dd, sizeof *dd); dd->handle = chosen; nvrmForce(dd);
++                struct NvKmsKapiStaticDisplayInfo si = {};
++                if (nvrmDynamicDisplayInfo(fKms, fDev, dd) && dd->connected &&
++                    fKms->getStaticDisplayInfo(fDev, chosen, &si)) {
++                    if (gNDpy >= (int)(sizeof gDpy / sizeof gDpy[0])) {
++                        FBLOG("dpy table full at %d", gNDpy);
++                    } else {
++                        struct nvrm_dpy_rec *r = &gDpy[gNDpy++];
++                        r->connected = NV_TRUE; r->mst = si.isDpMST; r->vrr = dd->vrrSupported;
++                        r->handle = chosen; r->connector = si.connectorHandle; r->headMask = si.headMask;
++                        r->internal = NV_TRUE; r->forced = NV_TRUE;
++                        r->hdaConnectorType = si.internal ? 0 : nvrmQueryHdaConnectorType(fKms, fDev, si.connectorHandle);
++                        r->edidSize = dd->edid.bufferSize > sizeof r->edid ? (NvU32)sizeof r->edid : dd->edid.bufferSize;
++                        nvu_copy(r->edid, dd->edid.buffer, r->edidSize);
++                        FBLOG("nvfbforce=%u: forced internal head 0x%x connector 0x%x headMask 0x%x rank %u after %d real display(s)",
++                              force, (unsigned)chosen, (unsigned)si.connectorHandle, (unsigned)si.headMask, chosenRank, gNDpy - 1);
++                    }
++                } else {
++                    FBLOG("nvfbforce=%u: forced connector 0x%x did not come back connected", force, (unsigned)chosen);
++                    gForcedDpy = 0;
++                }
++            }
++        }
+         IOFree(dd, sizeof *dd);
+-        if (getProvider()) getProvider()->setProperty("connected-displays", (unsigned long long)gNDpy, 32);
+-        FBLOG("ENUMERATED: %d connected display(s) of %u handle(s), %u heads available",
+-              gNDpy, n, fNumHeads);
++        IOService *nub = getProvider();
++        if (nub) {
++            nub->setProperty("connected-displays", (unsigned long long)gNDpy, 32);
++            nvrmPublishDisplayTable(nub);
++            if (nub->getProvider()) nvrmPublishDisplayTable(nub->getProvider());
++        }
++        FBLOG("ENUMERATED: %d connected display(s) of %u handle(s), %u heads available, force mode %u",
++              gNDpy, n, fNumHeads, gForceMode);
+         if (gNDpy == 0 && n > 0) {   // nothing answered yet: look again shortly (nvfbbootretry=0 turns this off)
+             UInt32 off = 1; PE_parse_boot_argn("nvfbbootretry", &off, sizeof off);
+             gBootRetry = off ? 0 : kNvrmBootRetries;    // the counter counts up; kNvrmBootRetries = already used up
+@@ -1964,12 +2134,64 @@ void NVRMNVDAFramebuffer::takeEdid(const NvU8 *src, NvU32 size)
+     fEdid[127] = (NvU8)(0u - sum);
+     FBLOG("fb%u: EDID serial number %u is shared with another display; serial string %s gives %u", fIndex, was, str, h);
+ }
++// The forced head can receive a real monitor where the synthetic EDID used to be. The mode on the head belongs to that
++// EDID, so NVKMS refuses to relight the same head with it (flipResult -1, and the link falls back to the forced EDID).
++// Ask NVKMS which modes the monitor's own EDID validates and take one for the raster this framebuffer already scans out:
++// fSurf/fFrontSurf and the pitch were made for it, so only the timing changes. A preferred mode wins; otherwise the
++// refresh closest to the one being replaced. The boot mode moves with it, so a later setDisplayMode(kModeId) stays valid.
++bool NVRMNVDAFramebuffer::adoptRelightMode()
++{
++    if (!fKms || !fDev || !fRasterW || !fRasterH) return false;
++    struct NvKmsKapiDisplayMode best = {}, pref = {}, anyPref = {}, anyFirst = {};
++    bool have = false, havePref = false, bestPreferred = false, haveAnyPref = false, haveAnyFirst = false;
++    NvU32 bestGap = 0;
++    for (NvU32 i = 0; i < 256; i++) {
++        struct NvKmsKapiDisplayMode m = {}; NvBool valid = NV_FALSE, preferred = NV_FALSE;
++        const int r = fKms->getDisplayMode(fDev, fDisplay, i, &m, &valid, &preferred);
++        if (r < 0) break;
++        if (r == 0 || !valid) continue;
++        if (!nvrmKmsRasterValid(m.timings.hVisible, m.timings.vVisible)) continue;
++        if (!haveAnyFirst) { anyFirst = m; haveAnyFirst = true; }
++        if (preferred && !haveAnyPref) { anyPref = m; haveAnyPref = true; }
++        if (m.timings.hVisible != fRasterW || m.timings.vVisible != fRasterH) continue;
++        if (preferred && !havePref) { pref = m; havePref = true; }
++        const NvU32 rr = fMode.timings.refreshRate;
++        const NvU32 gap = m.timings.refreshRate > rr ? m.timings.refreshRate - rr : rr - m.timings.refreshRate;
++        if (!have || gap < bestGap || (gap == bestGap && preferred && !bestPreferred)) {
++            best = m; bestGap = gap; bestPreferred = preferred; have = true;
++        }
++    }
++    if (!have && !haveAnyPref && !haveAnyFirst) {
++        FBLOG("fb%u: the new monitor validates no modes; keeping %ux%u @%u for the relight",
++              fIndex, fMode.timings.hVisible, fMode.timings.vVisible, fMode.timings.refreshRate);
++        return false;
++    }
++    const struct NvKmsKapiDisplayMode chosen = have ? (havePref ? pref : best) : (haveAnyPref ? anyPref : anyFirst);
++    fRasterW = chosen.timings.hVisible;
++    fRasterH = chosen.timings.vVisible;
++    FBLOG("fb%u: the new monitor's mode: %ux%u @%u Hz%s (was %u Hz) -- relighting with it",
++          fIndex, fRasterW, fRasterH, chosen.timings.refreshRate,
++          (have ? havePref : haveAnyPref) ? " preferred" : "", fMode.timings.refreshRate);
++    fMode = chosen; fKmsMode = chosen; fHaveKmsMode = true; fBootMode = chosen;
++    {
++        const struct NvKmsKapiDisplayModeTimings &k5t = chosen.timings;
++        UInt32 k5[13] = { 0x4b350001u, k5t.pixelClockHz, k5t.hVisible, k5t.hSyncStart, k5t.hSyncEnd, k5t.hTotal, k5t.vVisible,
++                          k5t.vSyncStart, k5t.vSyncEnd, k5t.vTotal, k5t.refreshRate,
++                          k5t.flags.hSyncNeg ? 0u : 1u, k5t.flags.vSyncNeg ? 0u : 1u };
++        OSData *k5d = OSData::withBytes(k5, sizeof k5);
++        if (k5d) { setProperty("NVRMTiming", k5d); k5d->release(); }
++    }
++    return true;
++}
+ void NVRMNVDAFramebuffer::adoptSwappedDisplay()
+ {
+     if (fIndex >= (unsigned)gNDpy) return;
+     const struct nvrm_dpy_rec *r = &gDpy[fIndex];
+     takeEdid(r->edid, r->edidSize);
+     publishDisplayAudioProperties();
++    // The mode table was built from the monitor that just left, and macOS caches what getDisplayModes returned. Drop it
++    // so the next enumeration asks NVKMS about the new EDID; otherwise the old monitor's name and modes stay published.
++    fNDT = 0; fBootInDT = false; fNewIdOnce = 0; removeProperty(kIOFBDetailedTimingsKey);
+     const NvU64 keepAlloc = fAllocSize;
+     const NvU32 oldW = fScalerMaxW, oldH = fScalerMaxH;
+     computeScanoutCaps(fPitchAlign);
+@@ -2040,14 +2262,16 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+     struct NvKmsKapiDynamicDisplayParams *dd = (struct NvKmsKapiDynamicDisplayParams *)IOMalloc(sizeof *dd);
+     if (!dd) return;
+     int added = 0;
+-    NVRMNVDAFramebuffer *relight[16]; unsigned nrelight = 0;
++    NVRMNVDAFramebuffer *relight[16]; bool relightNotify[16]; unsigned nrelight = 0;
+     NVRMNVDAFramebuffer *notify[16]; unsigned nnotify = 0;
++    unsigned retryMs = 0;
++    const uint64_t nowAbs = mach_absolute_time();
+     IORecursiveLock *sl = startLock();
+     if (sl) IORecursiveLockLock(sl);
      for (NvU32 i = 0; i < n; i++) {
          bool known = false; int kdpy = -1;
          for (int k = 0; k < gNDpy; k++) if (gDpy[k].handle == handles[i]) { known = true; kdpy = k; break; }
@@ -90,7 +321,84 @@ index e900e42..f8fbc87 100644
          bool dynOk = nvrmDynamicDisplayInfo(me->fKms, me->fDev, dd);
          if (known) {
              // 1401/driver issue #110: switching the monitor to another input and back left it with no picture. The link
-@@ -1923,7 +1975,9 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+@@ -2072,6 +2296,26 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+                 if (sz != gDpy[kdpy].edidSize || memcmp(gDpy[kdpy].edid, dd->edid.buffer, sz) != 0) {
+                     nvu_copy(gDpy[kdpy].edid, dd->edid.buffer, sz); gDpy[kdpy].edidSize = sz;
+                     swapped = true;
++                    // The forced head's port can receive a real monitor later. It then stops being the internal panel:
++                    // remember that before the framebuffer adopts the new EDID, so PrimeBridge can let go of it.
++                    const bool nowForced = gForcedDpy && gDpy[kdpy].handle == gForcedDpy &&
++                        dd->edid.bufferSize == sizeof kForcedEdid &&
++                        memcmp(dd->edid.buffer, kForcedEdid, sizeof kForcedEdid) == 0;
++                    struct NvKmsKapiStaticDisplayInfo ns = {};
++                    NvBool nowInternal = nowForced ? NV_TRUE : NV_FALSE;
++                    if (me->fKms->getStaticDisplayInfo(me->fDev, handles[i], &ns)) nowInternal = ns.internal || nowForced;
++                    if (gDpy[kdpy].internal != nowInternal || gDpy[kdpy].forced != nowForced)
++                        FBLOG("hot-plug: display 0x%x internal %u -> %u, forced %u -> %u",
++                              handles[i], gDpy[kdpy].internal ? 1u : 0u, nowInternal ? 1u : 0u,
++                              gDpy[kdpy].forced ? 1u : 0u, nowForced ? 1u : 0u);
++                    gDpy[kdpy].internal = nowInternal; gDpy[kdpy].forced = nowForced ? NV_TRUE : NV_FALSE;
++                    for (unsigned f = 0; f < sizeof gFBs / sizeof gFBs[0]; f++) {
++                        NVRMNVDAFramebuffer *fb = gFBs[f];
++                        if (!fb || fb->fDisplay != handles[i] || fb->fInternal == nowInternal) continue;
++                        fb->fInternal = nowInternal ? true : false;
++                        if (fb->fInternal) fb->setProperty("PrimeBridgeInternalHead", true);
++                        else fb->removeProperty("PrimeBridgeInternalHead");
++                    }
+                     FBLOG("hot-plug: display 0x%x has a different monitor now (EDID %u B, maker %02x%02x product %02x%02x)",
+                           handles[i], (unsigned)sz, dd->edid.buffer[8], dd->edid.buffer[9], dd->edid.buffer[11], dd->edid.buffer[10]);
+                 }
+@@ -2081,13 +2325,34 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+                 if (!fb || fb->fDisplay != handles[i]) continue;
+                 if (!dd->connected) {
+                     if (!fb->fDpyLost) {
++                        if (!fb->fDropPending) {
++                            fb->fDropPending = true;
++                            fb->fDropSeenAbs = nowAbs;
++                            FBLOG("hot-plug: display 0x%x transient HPD drop (fb %u) -- waiting before disconnect", handles[i], fb->fIndex);
++                        }
++                        uint64_t ns = 0;
++                        absolutetime_to_nanoseconds(nowAbs - fb->fDropSeenAbs, &ns);
++                        if (ns < 4000000000ULL) {
++                            gDpy[kdpy].connected = NV_TRUE;
++                            if (!retryMs || retryMs > 1500) retryMs = 1500;
++                            continue;
++                        }
++                        fb->fDropPending = false;
++                        fb->fDropSeenAbs = 0;
+                         FBLOG("hot-plug: display 0x%x went away (fb %u)", handles[i], fb->fIndex);
+                         fb->fDpyLost = true;
+                         fb->fEdidSize = 0;
+                         fb->clearDisplayAudioProperties();
+                         if (nnotify < sizeof notify / sizeof notify[0]) { fb->retain(); notify[nnotify++] = fb; }
++                        if (!retryMs || retryMs > 3000) retryMs = 3000;
++                    } else {
++                        if (!retryMs || retryMs > 3000) retryMs = 3000;
+                     }
+-                } else if (fb->fDpyLost || swapped) {
++                } else if (fb->fDpyLost || swapped || fb->fDropPending) {
++                    const bool lostOrSwapped = fb->fDpyLost || swapped;
++                    const bool wasPending = fb->fDropPending;
++                    fb->fDropPending = false;
++                    fb->fDropSeenAbs = 0;
+                     if (fb->fDpyLost && kdpy >= 0) {
+                         const struct nvrm_dpy_rec *r = &gDpy[kdpy];
+                         fb->takeEdid(r->edid, r->edidSize);
+@@ -2097,8 +2362,12 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+                         clock_interval_to_deadline(15000, kMillisecondScale, &fb->fBlackLutDeadline);
+                     }
+                     if (swapped) fb->fEdidSwapped = true;
++                    if (wasPending && !lostOrSwapped)
++                        FBLOG("hot-plug: display 0x%x HPD recovered before disconnect (fb %u) -- relighting", handles[i], fb->fIndex);
+                     if (nrelight < sizeof relight / sizeof relight[0]) {
+-                        fb->retain(); relight[nrelight++] = fb;
++                        fb->retain();
++                        relightNotify[nrelight] = lostOrSwapped;
++                        relight[nrelight++] = fb;
+                     }
+                 } else if (audioTypeChanged) fb->publishDisplayAudioProperties();
+             }
+@@ -2110,7 +2379,10 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
          if (gNDpy >= (int)(sizeof gDpy / sizeof gDpy[0])) break;
          struct nvrm_dpy_rec *r = &gDpy[gNDpy];
          r->connected = dd->connected ? NV_TRUE : NV_FALSE; r->mst = si.isDpMST; r->vrr = dd->vrrSupported;
@@ -98,10 +406,80 @@ index e900e42..f8fbc87 100644
 +            r->handle = handles[i]; r->connector = si.connectorHandle; r->headMask = si.headMask; r->internal = si.internal ||
 +                (dd->edid.bufferSize == sizeof kForcedEdid &&
 +                 memcmp(dd->edid.buffer, kForcedEdid, sizeof kForcedEdid) == 0);
++        r->forced = NV_FALSE;
          r->hdaConnectorType = si.internal ? 0 : nvrmQueryHdaConnectorType(me->fKms, me->fDev, si.connectorHandle);
          r->edidSize = dd->edid.bufferSize > sizeof r->edid ? (NvU32)sizeof r->edid : dd->edid.bufferSize;
          nvu_copy(r->edid, dd->edid.buffer, r->edidSize);
-@@ -3291,6 +3345,15 @@ void NVRMNVDAFramebuffer::publishBacklight()
+@@ -2138,6 +2410,14 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+     }
+     for (unsigned i = 0; i < sizeof gFBs / sizeof gFBs[0]; ++i)
+         if (gFBs[i] && !gFBs[i]->fDpyLost) gFBs[i]->publishDisplayAudioProperties();
++    {
++        IOService *nub = me->getProvider();
++        if (nub) {
++            nub->setProperty("connected-displays", (unsigned long long)gNDpy, 32);
++            nvrmPublishDisplayTable(nub);
++            if (nub->getProvider()) nvrmPublishDisplayTable(nub->getProvider());
++        }
++    }
+     if (sl) IORecursiveLockUnlock(sl);
+     IOFree(dd, sizeof *dd);
+     for (unsigned f = 0; f < nnotify; f++) {
+@@ -2149,7 +2429,7 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+         bool ok = !OSAddAtomic(0, &fb->fStopping) && !fb->fHeadSlept && fb->reflip();
+         FBLOG("hot-plug: display 0x%x is back (fb %u): head %u lit again -> ok %u rc %d",
+               fb->fDisplay, fb->fIndex, fb->fHead, (unsigned)ok, fb->fReflipRc);
+-        if (!OSAddAtomic(0, &fb->fStopping) && !fb->fDpyLost) {
++        if (!OSAddAtomic(0, &fb->fStopping) && !fb->fDpyLost && relightNotify[f]) {
+             const bool swapped = fb->fEdidSwapped;
+             fb->fEdidSwapped = false;
+             if (swapped) fb->adoptSwappedDisplay();
+@@ -2164,6 +2444,14 @@ void NVRMNVDAFramebuffer::hotplugFire(thread_call_param_t, thread_call_param_t)
+         fb->release();
+     }
+     surroundCheck();
++    if (gForceDeferred) {
++        gForceDeferred = false;
++        if (!retryMs || retryMs > 3000) retryMs = 3000;
++    }
++    if (retryMs && gHotplug) {
++        uint64_t d; clock_interval_to_deadline(retryMs, kMillisecondScale, &d);
++        thread_call_enter_delayed(gHotplug, d);
++    }
+     if (!added) {   // still nothing: a boot that found no display keeps looking, 3 s apart, a few times
+         if (gNDpy == 0 && gBootRetry < kNvrmBootRetries) {
+             const unsigned ms = nvrmBootRetryDelayMs(gBootRetry++);
+@@ -2547,6 +2835,9 @@ bool NVRMNVDAFramebuffer::reflip()
+ {
+     NVRMDisplayGate gate; if (!gate.valid()) return false;
+     if (!fKms || !fDev || !fSurf) return false;
++    // A real monitor replaced the synthetic EDID: fMode is the old monitor's timing and NVKMS will refuse it. Pick one
++    // of the new monitor's validated modes for the same raster before the commit.
++    if (fEdidSwapped) (void)adoptRelightMode();
+     struct NvKmsKapiSurface *front = fFrontSurf ? fFrontSurf : fSurf;
+     struct NvKmsKapiRequestedModeSetConfig *cfg =
+         (struct NvKmsKapiRequestedModeSetConfig *)IOMalloc(sizeof *cfg);
+@@ -2572,6 +2863,11 @@ bool NVRMNVDAFramebuffer::reflip()
+         lr->flags.dstXYChanged = lr->flags.dstWHChanged = NV_TRUE;
+     NvBool ok = submitConfig(cfg, rep, NV_TRUE);
+     fReflipRc = ok ? (int)rep->flipResult : -1;
++    if (ok && fEdidSwapped) {
++        // The head now runs fBootMode, which adoptRelightMode() chose from the new EDID. The old detailed-timing ID is
++        // no longer in any mode list; answer with the boot mode until WindowServer sets one of the new monitor's modes.
++        fCurId = kModeId; fCurDT = {}; fNewIdOnce = 0;
++    }
+     IOFree(cfg, sizeof *cfg); IOFree(rep, sizeof *rep);
+     return ok ? true : false;
+ }
+@@ -3331,6 +3627,7 @@ bool NVRMNVDAFramebuffer::start(IOService *provider)
+         return false;
+     }
+     setName("NVRMFramebuffer");
++    if (fInternal) setProperty("PrimeBridgeInternalHead", true);
+     if (fProxy) {
+         if (!super::start(provider)) { FBLOG("proxy: super::start failed"); return false; }
+         fVblTimer = nvrmfbCall(vblFire, this);
+@@ -3484,6 +3781,15 @@ void NVRMNVDAFramebuffer::publishBacklight()
              }
          }
      }
